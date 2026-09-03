@@ -38,13 +38,48 @@ User Question
 
 ## Quick Start
 
+### 1. Python Library Usage (Zero Overhead)
+
+```python
+import asyncio
+from pipeline import EpistemicPipeline, SearchSource
+
+async def main():
+    pipeline = EpistemicPipeline(tier="strict")
+    
+    # Fast Deterministic Shield (<0.05ms, $0 LLM cost)
+    sources = [
+        SearchSource(
+            title="FDA Clinical Trial",
+            url="https://fda.gov",
+            snippet="Drug X demonstrated 45% reduction in symptoms without adverse events.",
+        )
+    ]
+    report = pipeline.verify_grounding(
+        text="Drug X demonstrated 45% reduction in symptoms without adverse events [1].",
+        sources=sources,
+    )
+    print("Shield status:", "PASS" if not report.has_hard_preflight else "FAIL")
+
+    # Full Generation & Epistemic Verification
+    result = await pipeline.run(
+        prompt="What is the clinical efficacy of Drug X?",
+        sources=sources,
+    )
+    print(result.final_verdict, result.final_result)
+
+asyncio.run(main())
+```
+
+### 2. Microservice API Usage
+
 ```bash
 # Install
 pip install -r requirements.txt
 
 # Configure
 cp .env.example .env
-# Edit .env — set OPENAI_API_KEY (required)
+# Edit .env — set OPENAI_API_KEY or GEMINI_API_KEY
 
 # Run
 uvicorn app:app --host 0.0.0.0 --port 8000
