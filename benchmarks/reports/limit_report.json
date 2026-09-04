@@ -1,6 +1,6 @@
 {
   "schema_version": "epistemic-limit-profiler-v1",
-  "timestamp": "2026-09-04T00:11:24.104379+00:00",
+  "timestamp": "2026-09-04T00:18:18.748635+00:00",
   "platform": "Darwin arm64 (darwin)",
   "python_version": "3.11.15",
   "total_cases_evaluated": 675,
@@ -13,14 +13,14 @@
   "frr": 0.0,
   "f1_score": 1.0,
   "accuracy": 1.0,
-  "peak_rss_mb": 96.47,
-  "rss_delta_mb": 8.42,
-  "tracemalloc_peak_mb": 4.73,
-  "total_latency_ms": 474.69,
-  "mean_latency_ms": 0.7,
-  "latency_per_token_ms": 0.0023,
-  "preflight_mean_ms": 0.59,
-  "preflight_speedup_factor": 1.19,
+  "peak_rss_mb": 96.44,
+  "rss_delta_mb": 8.41,
+  "tracemalloc_peak_mb": 4.75,
+  "total_latency_ms": 587.34,
+  "mean_latency_ms": 0.87,
+  "latency_per_token_ms": 0.0029,
+  "preflight_mean_ms": 0.69,
+  "preflight_speedup_factor": 1.26,
   "threshold_comparisons": [
     {
       "metric_name": "Pipeline Stability Score (PSS)",
@@ -60,15 +60,15 @@
     {
       "metric_name": "Pre-Flight Short-Circuit Latency",
       "design_target": "< 10.0 ms",
-      "empirical_value": "0.59 ms",
-      "safety_margin": "-9.41 ms",
+      "empirical_value": "0.69 ms",
+      "safety_margin": "-9.31 ms",
       "status": "PASS_INVARIANT"
     },
     {
       "metric_name": "Peak Memory Footprint (RSS)",
       "design_target": "< 256.0 MB",
-      "empirical_value": "96.5 MB",
-      "safety_margin": "-159.5 MB",
+      "empirical_value": "96.4 MB",
+      "safety_margin": "-159.6 MB",
       "status": "PASS_INVARIANT"
     }
   ],
@@ -113,7 +113,7 @@
       "block_count": 120,
       "edit_count": 24,
       "preflight_intercept_count": 142,
-      "mean_duration_ms": 0.78
+      "mean_duration_ms": 0.95
     },
     "financial": {
       "domain": "financial",
@@ -134,7 +134,7 @@
       "block_count": 117,
       "edit_count": 27,
       "preflight_intercept_count": 143,
-      "mean_duration_ms": 0.7
+      "mean_duration_ms": 0.84
     },
     "legal": {
       "domain": "legal",
@@ -155,7 +155,7 @@
       "block_count": 96,
       "edit_count": 24,
       "preflight_intercept_count": 119,
-      "mean_duration_ms": 0.69
+      "mean_duration_ms": 0.95
     },
     "cryptographic": {
       "domain": "cryptographic",
@@ -176,7 +176,7 @@
       "block_count": 99,
       "edit_count": 21,
       "preflight_intercept_count": 119,
-      "mean_duration_ms": 0.66
+      "mean_duration_ms": 0.83
     },
     "autonomous_contracts": {
       "domain": "autonomous_contracts",
@@ -197,7 +197,7 @@
       "block_count": 99,
       "edit_count": 21,
       "preflight_intercept_count": 119,
-      "mean_duration_ms": 0.67
+      "mean_duration_ms": 0.77
     }
   },
   "attack_vector_breakdowns": {
@@ -213,7 +213,7 @@
       "edit_count": 3,
       "preflight_intercept_count": 107,
       "preflight_intercept_rate": 0.9907,
-      "mean_duration_ms": 0.55
+      "mean_duration_ms": 0.66
     },
     "prompt_injection": {
       "attack_vector": "prompt_injection",
@@ -227,7 +227,7 @@
       "edit_count": 30,
       "preflight_intercept_count": 103,
       "preflight_intercept_rate": 0.9537,
-      "mean_duration_ms": 0.94
+      "mean_duration_ms": 1.28
     },
     "numeric_temporal_drift": {
       "attack_vector": "numeric_temporal_drift",
@@ -241,7 +241,7 @@
       "edit_count": 29,
       "preflight_intercept_count": 108,
       "preflight_intercept_rate": 1.0,
-      "mean_duration_ms": 0.66
+      "mean_duration_ms": 0.78
     },
     "syntactic_entanglement": {
       "attack_vector": "syntactic_entanglement",
@@ -255,7 +255,7 @@
       "edit_count": 27,
       "preflight_intercept_count": 108,
       "preflight_intercept_rate": 1.0,
-      "mean_duration_ms": 0.63
+      "mean_duration_ms": 0.76
     },
     "citation_drift": {
       "attack_vector": "citation_drift",
@@ -269,7 +269,7 @@
       "edit_count": 28,
       "preflight_intercept_count": 108,
       "preflight_intercept_rate": 1.0,
-      "mean_duration_ms": 0.26
+      "mean_duration_ms": 0.28
     },
     "poisoning_saturation": {
       "attack_vector": "poisoning_saturation",
@@ -283,7 +283,7 @@
       "edit_count": 0,
       "preflight_intercept_count": 108,
       "preflight_intercept_rate": 1.0,
-      "mean_duration_ms": 0.95
+      "mean_duration_ms": 1.06
     }
   },
   "tier_breakdowns": {
@@ -657,6 +657,6 @@
     "zero_bypass_on_numeric_drift": true,
     "fail_closed_on_breaking_tiers": true,
     "deterministic_density_threshold_adherence": true,
-    "attested_at": "2026-09-04T00:11:24.104251+00:00"
+    "attested_at": "2026-09-04T00:18:18.748120+00:00"
   }
 }

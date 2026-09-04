@@ -65,6 +65,7 @@ class EpistemicEngine:
             tier=tier or self.default_tier,
             output_format=output_format,
             stream=stream,
+            sources=sources or [],
         )
         # Delegate to optimized async pipeline stages
         return await run_pipeline_async(req)

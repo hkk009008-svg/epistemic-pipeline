@@ -286,6 +286,20 @@ async def stage_search(state: PipelineState) -> dict:
         "search_note": "",
     }
 
+    req = state["request"]
+    caller_sources = getattr(req, "sources", None) or []
+    if caller_sources:
+        context_lines = []
+        for i, s in enumerate(caller_sources):
+            context_lines.append(f"[{i + 1}] {s.title}: {s.snippet}")
+        context = "\n\n".join(context_lines)
+        result["search_sources"] = caller_sources
+        result["search_context"] = context
+        result["search_performed"] = True
+        metrics.search_performed = True
+        metrics.search_sources_count = len(caller_sources)
+        return result
+
     if should_search(flags):
         result["search_attempted"] = True
         _emit_stage_start(emit, "search", data={"query": state["prompt"]})

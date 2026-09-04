@@ -26,14 +26,15 @@ class OpenAIProvider:
         t0 = time.perf_counter()
         target_model = model or self.default_model
 
-        from pipeline.helpers import get_async_openai_client, call_llm_structured, call_openai_async
+        from pipeline.helpers import call_llm_structured, call_llm_async
+        stage_cfg = {"provider": "openai", "model": target_model, "api_key": self.api_key}
+
         if schema:
             parsed = await call_llm_structured(
+                stage_config=stage_cfg,
                 system=system,
-                user=prompt,
+                user_content=prompt,
                 response_model=schema,
-                model=target_model,
-                temperature=temperature,
             )
             content = parsed.model_dump_json() if hasattr(parsed, "model_dump_json") else str(parsed)
             latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -45,13 +46,10 @@ class OpenAIProvider:
                 latency_ms=latency_ms,
             )
         else:
-            client = get_async_openai_client()
-            content = await call_openai_async(
-                client=client,
-                model=target_model,
+            content = await call_llm_async(
+                stage_config=stage_cfg,
                 system=system,
-                user=prompt,
-                temperature=temperature,
+                user_content=prompt,
             )
             latency_ms = (time.perf_counter() - t0) * 1000.0
             return LLMResponse(

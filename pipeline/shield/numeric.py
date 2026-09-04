@@ -61,6 +61,22 @@ _UNIT_ONE_RE = re.compile(
 )
 
 _BRACKET_RE = re.compile(r"\[[^\]]*\]")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_ROMAN_MAP = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10"}
+_ROMAN_ORDINAL_RE = re.compile(r"\b(phase|stage|tier)\s+([ivx]+)\b", re.IGNORECASE)
+
+
+def _normalize_roman_ordinals(text: str) -> str:
+    """Normalize Roman numeral phases (e.g. Phase III -> Phase 3) for deterministic numeric grounding."""
+    def _sub(m: re.Match) -> str:
+        prefix = m.group(1)
+        r = m.group(2).lower()
+        if r in _ROMAN_MAP:
+            return f"{prefix} {_ROMAN_MAP[r]}"
+        return m.group(0)
+    return _ROMAN_ORDINAL_RE.sub(_sub, text)
+
+
 _KEYWORD_RE = re.compile(r"[a-zA-Z0-9]+(?:'[a-z]+)?")
 _DIGIT_OR_CURRENCY_RE = re.compile(r"[\d\$€£¥₹₩]")
 _WORD_NUM_RE = re.compile(
@@ -70,11 +86,11 @@ _WORD_NUM_RE = re.compile(
     re.IGNORECASE,
 )
 _SCALE_RE = re.compile(
-    r"(?:[\$€£¥₹₩]\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)\s*(k|m|b|t|thousand|million|billion|trillion)\b",
+    r"((?<![\d\w])-\s*)?(?:[\$€£¥₹₩]\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)\s*(k|m|b|t|thousand|million|billion|trillion)\b",
     re.IGNORECASE,
 )
 _NUM_RE = re.compile(
-    r"(?:[\$€£¥₹₩]\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:\s*(?:%|percent|pct))?",
+    r"((?<![\d\w])-\s*)?(?:[\$€£¥₹₩]\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:\s*(?:%|percent|pct))?",
     re.IGNORECASE,
 )
 _WORD_TOKENS_RE = re.compile(r"[a-zA-Z]+(?:-[a-zA-Z]+)?")
@@ -98,29 +114,42 @@ def _extract_keywords(text: str) -> frozenset[str]:
 @functools.lru_cache(maxsize=4096)
 def _extract_numbers(text: str) -> frozenset[float]:
     """Extract all numeric values (canonical floats) from text, ignoring citation markers."""
+    # Convert markdown links [85%](url) -> 85% to preserve anchor text metrics
+    text_unlinked = _MD_LINK_RE.sub(r"\1", text) if "[" in text and "](" in text else text
+    # Convert Roman numeral trial phases (Phase I..IV -> Phase 1..4)
+    text_roman = _normalize_roman_ordinals(text_unlinked) if _ROMAN_ORDINAL_RE.search(text_unlinked) else text_unlinked
     # Strip citation markers and bracket annotations (e.g. [1], [2], [verified])
-    clean = normalize_preflight_text(_BRACKET_RE.sub(" ", text))
+    clean = normalize_preflight_text(_BRACKET_RE.sub(" ", text_roman))
 
     nums: set[float] = set()
 
     # 1 & 2: Process digits, currency amounts, and percentages if digits/currencies exist
     if _DIGIT_OR_CURRENCY_RE.search(clean):
         for m in _SCALE_RE.finditer(clean):
-            raw_num = m.group(1).replace(",", "")
-            scale_word = m.group(2).lower()
+            neg = bool(m.group(1))
+            raw_num = m.group(2).replace(",", "")
+            scale_word = m.group(3).lower()
             try:
                 val = float(raw_num)
                 factor = _SCALE_FACTORS.get(scale_word, 1)
-                nums.add(round(val * factor, 6))
-                nums.add(round(val, 6))
+                scaled = round(val * factor, 6)
+                base = round(val, 6)
+                if neg:
+                    nums.add(-scaled)
+                    nums.add(-base)
+                else:
+                    nums.add(scaled)
+                    nums.add(base)
             except ValueError:
                 pass
 
         for m in _NUM_RE.finditer(clean):
-            raw_num = m.group(1).replace(",", "")
+            neg = bool(m.group(1))
+            raw_num = m.group(2).replace(",", "")
             try:
                 val = float(raw_num)
-                nums.add(round(val, 6))
+                signed_val = -round(val, 6) if neg else round(val, 6)
+                nums.add(signed_val)
             except ValueError:
                 pass
 
@@ -229,6 +258,7 @@ _UNCITED_QUANT_TRIGGER_RE = re.compile(
 )
 
 
+@functools.lru_cache(maxsize=4096)
 def _extract_claim_numbers(text: str) -> frozenset[float]:
     """Extract factual metric numbers from claim text, stripping prefix discourse labels (e.g. 'Case 10:')."""
     clean_text = _DISCOURSE_LABEL_RE.sub(" ", text) if _DISCOURSE_LABEL_RE.search(text) else text
