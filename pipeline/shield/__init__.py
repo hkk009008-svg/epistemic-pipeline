@@ -13,7 +13,10 @@ from pipeline.shield.injection import (
 from pipeline.shield.numeric import (
     _extract_keywords,
     _extract_numbers,
+    _extract_claim_numbers,
     _is_unbracketed_quantitative,
+    _DISCOURSE_LABEL_RE,
+    _STRUCTURAL_NON_METRIC_RE,
     _WORD_NUMS,
     _SCALE_WORDS,
     _SCALE_FACTORS,

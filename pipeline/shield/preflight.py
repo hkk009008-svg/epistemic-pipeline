@@ -18,6 +18,7 @@ from pipeline.shield.numeric import (
     _UNCITED_QUANT_TRIGGER_RE,
     _extract_keywords,
     _extract_numbers,
+    _extract_claim_numbers,
     _is_unbracketed_quantitative,
 )
 from pipeline.shield.polarity import (
@@ -515,7 +516,7 @@ def verify_citation_grounding(
                 span_indices = list(all_sent_valid_indices)
 
             span_kw = _extract_keywords(span.cleaned_text)
-            span_nums = _extract_numbers(span.raw_text)
+            span_nums = _extract_claim_numbers(span.raw_text)
             span_preview = span.cleaned_text.strip().replace("\n", " ")[:80]
 
             unique_span_indices = sorted(set(span_indices))
@@ -597,7 +598,7 @@ def verify_citation_grounding(
                         if not valid_seg_idxs:
                             continue
                         seg_kw = _extract_keywords(seg_text)
-                        seg_nums = _extract_numbers(seg_text)
+                        seg_nums = _extract_claim_numbers(seg_text)
                         seg_preview = seg_text.strip().replace("\n", " ")[:80]
                         if len(valid_seg_idxs) == 1:
                             s_idx = valid_seg_idxs[0]

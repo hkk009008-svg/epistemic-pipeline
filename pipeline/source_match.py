@@ -61,6 +61,7 @@ from pipeline.shield.numeric import (
     _SOURCE_OVERRIDABLE_TYPES,
     _STRICT_MATCH_THRESHOLD,
     _STOP_WORDS,
+    _DISCOURSE_LABEL_RE,
     _STRUCTURAL_NON_METRIC_RE,
     _UNCITED_QUANT_TRIGGER_RE,
     _UNIT_ONE_RE,
@@ -69,6 +70,7 @@ from pipeline.shield.numeric import (
     _WORD_TOKENS_RE,
     _extract_keywords,
     _extract_numbers,
+    _extract_claim_numbers,
     _is_unbracketed_quantitative,
 )
 

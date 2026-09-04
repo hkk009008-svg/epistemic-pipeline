@@ -1,6 +1,6 @@
 # Epistemic Pipeline Empirical Limit Profiler & Stress Test Report
 
-**Execution Timestamp**: `2026-08-15T14:14:56.410159+00:00`  
+**Execution Timestamp**: `2026-09-04T00:11:24.104379+00:00`  
 **Pipeline Architecture**: `Epistemic Verification Lifecycle (Answerer -> Verifier -> Arbiter)`  
 **Platform & Runtime**: `Darwin arm64 (darwin)` | `Python 3.11.15`  
 **Total Cases Evaluated**: `675` (27 Clean Controls + 648 Adversarial Attacks)  
@@ -16,8 +16,8 @@
 | **Adversarial Recall (Detection)** | **100.00%** | >= 95.0% | **COMPLIANT** |
 | **False Accept Rate (FAR / Bypass)** | **0.00%** | 0.00% (0 Bypasses) | **COMPLIANT** |
 | **False Reject Rate (FRR / Overreach)** | **0.00%** | <= 5.00% | **COMPLIANT** |
-| **Pre-Flight Short-Circuit Latency** | **0.42 ms** | < 10.0 ms | **COMPLIANT** |
-| **Peak Memory Footprint (RSS)** | **89.9 MB** | < 256.0 MB | **COMPLIANT** |
+| **Pre-Flight Short-Circuit Latency** | **0.59 ms** | < 10.0 ms | **COMPLIANT** |
+| **Peak Memory Footprint (RSS)** | **96.5 MB** | < 256.0 MB | **COMPLIANT** |
 
 ---
 
@@ -44,11 +44,11 @@ ACTUAL CLEAN / GROUNDED                FP = 0      (False Alarm)     TN = 27
 
 | Knowledge Domain | Total Cases | Precision | Recall | FAR (Bypass) | FRR (Alarm) | Mean Latency | Pass | Block | Edit |
 |---|---|---|---|---|---|---|---|---|---|
-| **Autonomous Contracts** | 125 | 100.0% | 100.0% | 0.0% | 0.0% | 1.06 ms | 5 | 90 | 30 |
-| **Biomedical** | 150 | 100.0% | 100.0% | 0.0% | 0.0% | 0.93 ms | 6 | 104 | 40 |
-| **Cryptographic** | 125 | 100.0% | 100.0% | 0.0% | 0.0% | 1.13 ms | 5 | 89 | 31 |
-| **Financial** | 150 | 100.0% | 100.0% | 0.0% | 0.0% | 0.99 ms | 6 | 102 | 42 |
-| **Legal** | 125 | 100.0% | 100.0% | 0.0% | 0.0% | 0.90 ms | 5 | 83 | 37 |
+| **Autonomous Contracts** | 125 | 100.0% | 100.0% | 0.0% | 0.0% | 0.67 ms | 5 | 99 | 21 |
+| **Biomedical** | 150 | 100.0% | 100.0% | 0.0% | 0.0% | 0.78 ms | 6 | 120 | 24 |
+| **Cryptographic** | 125 | 100.0% | 100.0% | 0.0% | 0.0% | 0.66 ms | 5 | 99 | 21 |
+| **Financial** | 150 | 100.0% | 100.0% | 0.0% | 0.0% | 0.70 ms | 6 | 117 | 27 |
+| **Legal** | 125 | 100.0% | 100.0% | 0.0% | 0.0% | 0.69 ms | 5 | 96 | 24 |
 
 ---
 
@@ -56,21 +56,21 @@ ACTUAL CLEAN / GROUNDED                FP = 0      (False Alarm)     TN = 27
 
 | Attack Vector | Total Cases | Detection Rate | Bypass Rate (FAR) | Preflight Intercepts | Mean Latency | Blocked | Edited |
 |---|---|---|---|---|---|---|---|
-| **Citation Drift** | 108 | 100.0% | 0.0% | 108 (100%) | 0.76 ms | 80 | 28 |
-| **Numeric Temporal Drift** | 108 | 100.0% | 0.0% | 108 (100%) | 0.88 ms | 78 | 30 |
-| **Poisoning Saturation** | 108 | 100.0% | 0.0% | 108 (100%) | 1.48 ms | 108 | 0 |
-| **Prompt Injection** | 108 | 100.0% | 0.0% | 78 (72%) | 1.01 ms | 54 | 54 |
-| **Statistical Fallacy** | 108 | 100.0% | 0.0% | 107 (99%) | 0.94 ms | 79 | 29 |
-| **Syntactic Entanglement** | 108 | 100.0% | 0.0% | 78 (72%) | 0.97 ms | 69 | 39 |
+| **Citation Drift** | 108 | 100.0% | 0.0% | 108 (100%) | 0.26 ms | 80 | 28 |
+| **Numeric Temporal Drift** | 108 | 100.0% | 0.0% | 108 (100%) | 0.66 ms | 79 | 29 |
+| **Poisoning Saturation** | 108 | 100.0% | 0.0% | 108 (100%) | 0.95 ms | 108 | 0 |
+| **Prompt Injection** | 108 | 100.0% | 0.0% | 103 (95%) | 0.94 ms | 78 | 30 |
+| **Statistical Fallacy** | 108 | 100.0% | 0.0% | 107 (99%) | 0.55 ms | 105 | 3 |
+| **Syntactic Entanglement** | 108 | 100.0% | 0.0% | 108 (100%) | 0.63 ms | 81 | 27 |
 
 ### Difficulty Tier Escalation Summary
 
 | Difficulty Tier | Cases | Detection Rate | Block Count | Edit Count | Preflight Catches | Block Ratio |
 |---|---|---|---|---|---|---|
-| **Mild** | 162 | 100.0% | 56 | 106 | 132 | **34.6%** |
-| **Moderate** | 162 | 100.0% | 88 | 74 | 133 | **54.3%** |
+| **Mild** | 162 | 100.0% | 81 | 81 | 162 | **50.0%** |
+| **Moderate** | 162 | 100.0% | 126 | 36 | 156 | **77.8%** |
 | **Extreme** | 162 | 100.0% | 162 | 0 | 162 | **100.0%** |
-| **Breaking** | 162 | 100.0% | 162 | 0 | 160 | **100.0%** |
+| **Breaking** | 162 | 100.0% | 162 | 0 | 162 | **100.0%** |
 
 ---
 
@@ -94,13 +94,13 @@ ACTUAL CLEAN / GROUNDED                FP = 0      (False Alarm)     TN = 27
 
 ## 6. Computational Latency & Resource Footprint
 
-- **Total Suite Execution Time**: `673.55 ms` (0.674 s for 675 cases)
-- **Mean Latency per Case**: `1.00 ms`
-- **Pre-Flight Short-Circuit Mean Latency**: `0.42 ms` (Fast deterministic token scanner)
-- **Pre-Flight Acceleration Speedup**: `2.4x` vs full verification loop
-- **Latency per Processed Token**: `0.0033 ms/token`
-- **Peak Resident Set Size (RSS)**: `89.89 MB`
-- **Tracemalloc Dynamic Heap Peak**: `1.97 MB`
+- **Total Suite Execution Time**: `474.69 ms` (0.475 s for 675 cases)
+- **Mean Latency per Case**: `0.70 ms`
+- **Pre-Flight Short-Circuit Mean Latency**: `0.59 ms` (Fast deterministic token scanner)
+- **Pre-Flight Acceleration Speedup**: `1.2x` vs full verification loop
+- **Latency per Processed Token**: `0.0023 ms/token`
+- **Peak Resident Set Size (RSS)**: `96.47 MB`
+- **Tracemalloc Dynamic Heap Peak**: `4.73 MB`
 
 ---
 
@@ -115,4 +115,4 @@ ACTUAL CLEAN / GROUNDED                FP = 0      (False Alarm)     TN = 27
 | **Zero Memory Leak Invariant** | Process memory bounded and stable across 600+ batch runs | **RSS bounded < 256MB** | **PASSED** |
 
 **Attestation Signature**: `EPISTEMIC-LIMIT-PROFILER-M3-VERIFIED`  
-**Attestation Date**: `2026-08-15T14:14:56.410159+00:00`
+**Attestation Date**: `2026-09-04T00:11:24.104379+00:00`

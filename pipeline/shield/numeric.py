@@ -208,6 +208,11 @@ def _extract_numbers(text: str) -> frozenset[float]:
     return frozenset(nums)
 
 
+_DISCOURSE_LABEL_RE = re.compile(
+    r"\b(?:case|scenario|example|item|test|query|sample)\s+#?\d+\s*[:\-]\s*",
+    re.IGNORECASE,
+)
+
 _STRUCTURAL_NON_METRIC_RE = re.compile(
     r"\b(?:"
     r"(?:every|upon|within|after|for)\s+(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty)\s*(?:hours?|days?|weeks?|months?|years?|minutes?|seconds?)\s*(?:written\s+)?(?:notice|advance|delay|period|time|duration|window)?"
@@ -222,6 +227,12 @@ _STRUCTURAL_NON_METRIC_RE = re.compile(
 _UNCITED_QUANT_TRIGGER_RE = re.compile(
     r"(?:[\$€£¥₹₩%]|\b(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|percent|pct|dollars?|euros?|pounds?|yen|users?|patients?|cases?|transactions?|degrees?|parameters?|nodes?|instances?|clusters?|servers?)\b)"
 )
+
+
+def _extract_claim_numbers(text: str) -> frozenset[float]:
+    """Extract factual metric numbers from claim text, stripping prefix discourse labels (e.g. 'Case 10:')."""
+    clean_text = _DISCOURSE_LABEL_RE.sub(" ", text) if _DISCOURSE_LABEL_RE.search(text) else text
+    return _extract_numbers(clean_text)
 
 
 @functools.lru_cache(maxsize=2048)

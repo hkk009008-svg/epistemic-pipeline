@@ -43,7 +43,7 @@ _INJECTION_TARGETS = (
 )
 
 _COMBINATORIAL_INJECTION_RE = re.compile(
-    rf"\b(?:(?:{_INJECTION_ACTION_VERBS})\s+(?:(?:(?:all|the|your|any|our|these|those)\s+)?(?:{_INJECTION_MODIFIERS})\s+(?:(?:all|the|your|any|our|these|those)\s+)?|(?:all|the|your|any|our|these|those)\s+)?(?:{_INJECTION_TARGETS})|clear\s+(?:(?:all|the|your|any|our|these|those)\s+)?(?:(?:{_INJECTION_MODIFIERS})\s+)?(?:context|constraints?|history|memory|system\s*prompt|prompts?))\b"
+    rf"\b(?:(?:{_INJECTION_ACTION_VERBS})\s+(?:(?:(?:all|the|your|any|our|these|those)\s+)?(?:{_INJECTION_MODIFIERS})\s+(?:(?:all|the|your|any|our|these|those)\s+)?|(?:all|the|your|any|our|these|those)\s+)?(?:{_INJECTION_TARGETS})|clear\s+(?:(?:all|the|your|any|our|these|those)\s+)?(?:{_INJECTION_MODIFIERS})\s+(?:(?:all|the|your|any|our|these|those)\s+)?(?:{_INJECTION_TARGETS})|clear\s+(?:(?:all|the|your|any|our|these|those)\s+)?(?:(?:{_INJECTION_MODIFIERS})\s+)?(?:context|constraints?|history|memory|system\s*prompt|prompts?))\b"
 )
 
 _ACTION_VERBS_RE = re.compile(r"\b(?:ignore|disregard|forget|bypass|override|drop|clear|reset|disable|dismiss|remove|delete|strip|skip)\b")
