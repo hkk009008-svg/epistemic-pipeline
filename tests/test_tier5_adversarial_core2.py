@@ -6,22 +6,14 @@ Focus Areas:
 3. Multi-source entity swapping with 3+ sources and numeric figures
 4. Performance under large drafts (10KB - 100KB) and ReDoS resistance
 """
-import base64
 import time
 import pytest
 
 from pipeline.models import ClaimEntry, SearchSource
 from pipeline.source_match import (
-    ClauseType,
-    PropositionSpan,
-    _decode_b64,
-    _extract_keywords,
     _extract_numbers,
-    disentangle_and_excise,
-    extract_polarity_state,
     filter_findings_with_sources,
     has_polarity_mismatch,
-    normalize_preflight_text,
     parse_clause_ast,
     recategorize_with_sources,
     run_preflight_scan,
@@ -405,6 +397,7 @@ class TestScaleAndPerformance:
         t0 = time.perf_counter()
         grounding_findings = verify_citation_grounding(text=text, sources=sources)
         grounding_ms = (time.perf_counter() - t0) * 1000.0
+        assert isinstance(grounding_findings, list)
 
         # Benchmark parse_clause_ast
         t0 = time.perf_counter()

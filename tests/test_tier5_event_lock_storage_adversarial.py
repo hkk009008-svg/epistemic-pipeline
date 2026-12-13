@@ -23,7 +23,6 @@ import errno
 import json
 import multiprocessing as mp
 import os
-import signal
 import socket
 import tempfile
 import threading
@@ -355,8 +354,8 @@ class TestEventLockCrashAndSigkillRecovery:
             probe = WorktreeEventLock(repo, timeout_seconds=0.1)
             assert probe.acquire(blocking=False) is False
 
-            # Kill holder abruptly with SIGKILL
-            os.kill(p.pid, signal.SIGKILL)
+            # Kill holder abruptly
+            p.kill()
             p.join(timeout=5.0)
 
             # Next lock should acquire almost immediately (<0.5s)
@@ -367,7 +366,7 @@ class TestEventLockCrashAndSigkillRecovery:
             new_lock.release()
         finally:
             if p.is_alive():
-                os.kill(p.pid, signal.SIGKILL)
+                p.kill()
 
     def test_tier2_sigkill_temp_flock_immediate_recovery(self, tmp_path: Path):
         """Process holding Tier 2 temp flock killed with SIGKILL -> lock immediately freed."""
@@ -393,7 +392,7 @@ class TestEventLockCrashAndSigkillRecovery:
             assert ready_file.exists()
 
             # Kill holder abruptly
-            os.kill(p.pid, signal.SIGKILL)
+            p.kill()
             p.join(timeout=5.0)
 
             # Acquire in Tier 2
@@ -404,7 +403,7 @@ class TestEventLockCrashAndSigkillRecovery:
         finally:
             os.chmod(git_dir, 0o755)
             if p.is_alive():
-                os.kill(p.pid, signal.SIGKILL)
+                p.kill()
 
     def test_tier3_sigkill_dead_pid_atomic_quarantine_eviction(self, tmp_path: Path):
         """Process holding Tier 3 atomic lock killed with SIGKILL -> dead PID evicted via quarantine rename."""
@@ -427,8 +426,8 @@ class TestEventLockCrashAndSigkillRecovery:
             assert ready_file.exists()
             dead_pid = int(ready_file.read_text().strip())
 
-            # Kill holder abruptly with SIGKILL
-            os.kill(p.pid, signal.SIGKILL)
+            # Kill holder abruptly
+            p.kill()
             p.join(timeout=5.0)
 
             # Confirm dead PID
@@ -455,7 +454,7 @@ class TestEventLockCrashAndSigkillRecovery:
                 el.fcntl = old_fcntl
         finally:
             if p.is_alive():
-                os.kill(p.pid, signal.SIGKILL)
+                p.kill()
 
     def test_concurrent_dead_pid_quarantine_race(self, tmp_path: Path):
         """10 OS processes simultaneously discover a dead PID lockfile and race to evict and acquire."""
@@ -654,10 +653,13 @@ class TestEventLockMultiTierProgressionAndReadOnly:
         (git_dir / "worktree_event.lock").unlink(missing_ok=True)
         os.chmod(git_dir, 0o555)
         try:
-            import fcntl as real_fcntl
+            import pipeline.event_lock as el
+            assert el.fcntl is not None
+
             def mock_flock_nolck(fd, op):
                 raise OSError(errno.ENOLCK, "Simulated ENOLCK")
-            monkeypatch.setattr(real_fcntl, "flock", mock_flock_nolck)
+
+            monkeypatch.setattr(el.fcntl, "flock", mock_flock_nolck)
 
             lock3 = WorktreeEventLock(repo, timeout_seconds=2.0)
             with lock3:

@@ -1,7 +1,20 @@
 # Epistemic Pipeline: Comprehensive Improvement Roadmap
 
 > Research-backed analysis of usability, performance, and functionality improvements.
-> Compiled from deep codebase exploration + state-of-the-art technology research (March 2026).
+> Compiled from deep codebase exploration + state-of-the-art technology research (March 2026), updated with current implementation status.
+
+> [!NOTE]
+> **Current Implementation Status (Updated)**: Many core proposals originally drafted in this roadmap have now been **implemented in `main`**, including:
+> - **Real-time NDJSON streaming** (`POST /api/pipeline` with `stream: true`) & live UI stage stepper (`api/routes.py`, `api/ui.py`)
+> - **V5 stage-decomposed async execution** (`AsyncOpenAI` / `AsyncAnthropic`, OpenAI structured outputs `GPT2ResponseSchema` / `GPT3ResponseSchema`, `ExecutionContext` in `pipeline/stages.py` & `pipeline/core/`)
+> - **Sub-millisecond Pre-Flight Shield & Clause AST Disentangler** (`pipeline/shield/`, `pipeline/ast/`)
+> - **Adaptive 33% poisoning guard & negative-constraint rewrite feedback** (`pipeline/arbiter.py`, `pipeline/stages.py`)
+> - **Confidence reasoning, progressive disclosure, insight rail, conversation history, light/dark theme, rate-limit status endpoint, and user accuracy feedback** (`api/ui.py`, `pipeline/feedback.py`)
+> - **Claim-conditional secondary retrieval, checkworthiness scoring, and `meta_verify_fail` false-FAIL recovery** (`pipeline/search.py`, `pipeline/decomposer.py`, `pipeline/meta_verify.py`)
+> - **Isolated SQLite FTS5 Folder-Grounded RAG lane** with content-addressed revisions and append-only receipts (`pipeline/knowledge_store.py`, `pipeline/grounded_rag.py`)
+> - **CI `ruff` + `pytest` enforcement**, `TestClient` route integration tests (`tests/test_routes.py`, `tests/test_grounded_routes.py`), **2,794 deterministic tests**, and the **675-case offline Empirical Limit Profiler** (`benchmarks/run_profiler.py`).
+>
+> Sections 1–10 below preserve the original design rationale, while **Section 11** tracks `[Implemented]` vs `[Planned]` status for every item.
 
 ---
 
@@ -580,57 +593,57 @@ Expose at `GET /metrics` in Prometheus format.
 
 ---
 
-## 11. Implementation Roadmap
+## 11. Implementation Roadmap & Current Status
 
 ### Phase 1: Quick Wins (1-2 weeks)
 
-| # | Improvement | Effort | Impact | Section |
-|---|------------|--------|--------|---------|
-| 1 | Add tests to CI (pytest + ruff) | Low | High | 9.1 |
-| 2 | Fix zero-results silent fallback | Low | Medium | 6.4 |
-| 3 | Add confidence reasoning to response | Low | High | 3.2 |
-| 4 | Add user feedback button in UI | Low | Medium | 3.9 |
-| 5 | Add ARIA labels and live regions | Low | Medium | 3.5 |
-| 6 | Rate limit counter in UI | Low | Medium | 3.8 |
-| 7 | Call decomposition quality check | Low | Medium | 5.4 |
+| # | Improvement | Effort | Impact | Section | Status |
+|---|------------|--------|--------|---------|--------|
+| 1 | Add tests to CI (pytest + ruff) | Low | High | 9.1 | **Implemented** (`.github/workflows/docker-image.yml`) |
+| 2 | Fix zero-results silent fallback (`search_note`) | Low | Medium | 6.4 | **Implemented** (`pipeline/stages.py`, `orchestrator.py`) |
+| 3 | Add confidence reasoning to response | Low | High | 3.2 | **Implemented** (`ConfidenceBreakdown.confidence_reasoning`) |
+| 4 | Add user feedback button in UI | Low | Medium | 3.9 | **Implemented** (`POST /api/feedback`, `api/ui.py`) |
+| 5 | Add ARIA labels and live regions | Low | Medium | 3.5 | **Implemented** (`api/ui.py`) |
+| 6 | Rate limit counter in UI | Low | Medium | 3.8 | **Implemented** (`GET /api/rate-limit`, `api/ui.py`) |
+| 7 | Call decomposition quality & checkworthiness check | Low | Medium | 5.4 | **Implemented** (`pipeline/decomposer.py`) |
 
 ### Phase 2: Core UX Improvements (2-4 weeks)
 
-| # | Improvement | Effort | Impact | Section |
-|---|------------|--------|--------|---------|
-| 8 | SSE streaming for pipeline progress | Medium | Very High | 3.1, 4.2 |
-| 9 | Progressive disclosure (3-layer) | Medium | High | 3.3 |
-| 10 | Conversation history (localStorage) | Medium | High | 3.4 |
-| 11 | Lazy decomposition | Low | Medium | 4.3 |
-| 12 | Rewrite loop feedback injection | Medium | Medium | 4.4 |
-| 13 | Light/dark mode toggle | Low | Medium | 3.7 |
+| # | Improvement | Effort | Impact | Section | Status |
+|---|------------|--------|--------|---------|--------|
+| 8 | NDJSON streaming for pipeline progress | Medium | Very High | 3.1, 4.2 | **Implemented** (`_stream_pipeline_async`, `api/ui.py`) |
+| 9 | Progressive disclosure & insight rail | Medium | High | 3.3 | **Implemented** (`api/ui.py`) |
+| 10 | Conversation history (`localStorage`) | Medium | High | 3.4 | **Implemented** (`api/ui.py`) |
+| 11 | Tier-aware lazy decomposition (skip on `light`) | Low | Medium | 4.3 | **Implemented** (`stage_decompose` in `pipeline/stages.py`) |
+| 12 | Rewrite loop negative-constraint feedback injection | Medium | Medium | 4.4 | **Implemented** (`negative_constraints` in `pipeline/stages.py`) |
+| 13 | Light/dark mode toggle | Low | Medium | 3.7 | **Implemented** (`api/ui.py`) |
 
 ### Phase 3: Pipeline Intelligence (3-6 weeks)
 
-| # | Improvement | Effort | Impact | Section |
-|---|------------|--------|--------|---------|
-| 14 | Async/concurrent LLM execution | High | High | 4.1 |
-| 15 | Semantic caching (GPTCache/Redis) | Medium | Very High | 7.1 |
-| 16 | Brave Search fallback provider | Medium | High | 6.1 |
-| 17 | Split GPT-2 verification phases | High | High | 5.1 |
-| 18 | NLI binding for high-stakes | Medium | High | 5.2 |
-| 19 | Dual confidence calibration | Medium | High | 8.1 |
-| 20 | Replace call_llm with LiteLLM | Medium | High | 4.6 |
+| # | Improvement | Effort | Impact | Section | Status |
+|---|------------|--------|--------|---------|--------|
+| 14 | Async/concurrent LLM execution & structured outputs | High | High | 4.1 | **Implemented** (`run_pipeline_async`, `call_llm_structured`) |
+| 15 | Semantic caching (GPTCache/Redis) | Medium | Very High | 7.1 | Planned |
+| 16 | Brave Search fallback provider | Medium | High | 6.1 | Planned |
+| 17 | Split deterministic pre-flight shield vs LLM verification | High | High | 5.1 | **Implemented** (`pipeline/shield/`, `pipeline/ast/`) |
+| 18 | NLI binding & polarity/numeric grounding overrides | Medium | High | 5.2 | **Implemented** (`pipeline/nli.py`, `pipeline/shield/preflight.py`) |
+| 19 | Dual evidence + violation confidence calibration | Medium | High | 8.1 | **Implemented** (`compute_confidence` in `pipeline/orchestrator.py`) |
+| 20 | Pluggable `LLMProvider` abstraction (`OpenAI`, `Gemini`, `Anthropic`, `OpenRouter`, `Ollama`) | Medium | High | 4.6 | **Implemented** (`pipeline/providers/`, `pipeline/helpers.py`) |
 
 ### Phase 4: Advanced Features (1-3 months)
 
-| # | Improvement | Effort | Impact | Section |
-|---|------------|--------|--------|---------|
-| 21 | Integration tests (TestClient) | Medium | High | 9.2 |
-| 22 | Per-stage stress test metrics | Medium | High | 9.3 |
-| 23 | Prometheus observability export | Medium | Medium | 9.5 |
-| 24 | Post-hoc confidence calibration | High | High | 8.3 |
-| 25 | Iterative retrieval for evidence | High | High | 6.5 |
-| 26 | Meta-verify for false FAILs | Medium | Medium | 5.3 |
-| 27 | Checkworthiness filtering | Medium | Medium | 5.6 |
-| 28 | Decontextualization step | Medium | Medium | 5.5 |
-| 29 | Database persistence layer | High | Medium | 10.3 |
-| 30 | Mobile bottom-sheet + a11y audit | Medium | Medium | 3.6 |
+| # | Improvement | Effort | Impact | Section | Status |
+|---|------------|--------|--------|---------|--------|
+| 21 | Integration tests (`TestClient`) | Medium | High | 9.2 | **Implemented** (`tests/test_routes.py`, `tests/test_grounded_routes.py`) |
+| 22 | Per-stage & empirical limit profiler metrics | Medium | High | 9.3 | **Implemented** (`pipeline/metrics.py`, `benchmarks/run_profiler.py`) |
+| 23 | Prometheus observability export (`GET /metrics`) | Medium | Medium | 9.5 | Planned |
+| 24 | Held-out post-hoc confidence calibration (ECE) | High | High | 8.3 | Planned (deferred per `docs/grounded-rag-adopt-later.md`) |
+| 25 | Claim-conditional iterative retrieval for evidence | High | High | 6.5 | **Implemented** (`fetch_claim_evidence` in `pipeline/search.py`) |
+| 26 | Meta-verify for false FAILs (`meta_verify_fail`) | Medium | Medium | 5.3 | **Implemented** (`pipeline/meta_verify.py`) |
+| 27 | Checkworthiness filtering | Medium | Medium | 5.6 | **Implemented** (`pipeline/decomposer.py`) |
+| 28 | Decontextualization step | Medium | Medium | 5.5 | Planned |
+| 29 | SQLite persistence for private grounded corpus & receipts | High | Medium | 10.3 | **Implemented** (`pipeline/knowledge_store.py`; telemetry DB still planned) |
+| 30 | Responsive insight rail + mobile layout | Medium | Medium | 3.6 | **Implemented** (`api/ui.py`) |
 
 ---
 

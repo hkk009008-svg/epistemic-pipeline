@@ -1,114 +1,82 @@
-# Benchmark Harness
+# Benchmark & Empirical Profiling Harnesses
 
-Reproducible factuality evaluation for the Epistemic Verification Pipeline.
+Reproducible evaluation tools for the Epistemic Verification Pipeline:
+1. **Live LLM Factuality Benchmark** (`benchmarks/run_benchmark.py` + `benchmarks/score.py`) — evaluates live end-to-end model runs across `tests.json` (100 prompts across 10 categories).
+2. **Offline Empirical Limit Profiler** (`benchmarks/run_profiler.py`) — deterministic, `$0`-cost evaluation of 675 cases (27 multi-domain scenarios x 24 adversarial mutations + 27 clean controls) from `benchmarks/corpus/scenarios.json`, generating `benchmarks/reports/LIMIT_REPORT.md` and `benchmarks/reports/limit_report.json`.
 
-## What It Measures
+For grounded-RAG offline contract testing and hash-bound baseline recording, see `scripts/evaluate_grounded_rag.py`, `scripts/measure_grounded_rag.py`, and [../docs/grounded-folder-rag.md](../docs/grounded-folder-rag.md).
 
-1. **Pipeline accuracy** — Does the pipeline correctly flag fabrications and pass legitimate content?
-2. **Claim-level scoring** — Per-claim verdict breakdown (observed/inference/hypothesis/unsupported).
-3. **Baseline comparison** — Side-by-side: raw LLM output vs. pipeline-verified output.
-4. **Cost and latency** — Token usage and wall-clock time per query.
-5. **Failure mode analysis** — Categories where the pipeline over-blocks or under-catches.
+---
 
-## Quick Start
+## 1. Offline Empirical Limit Profiler (`run_profiler.py`)
+
+Runs completely offline in ~1 second without API keys, measuring confusion matrix (`TP`, `FP`, `TN`, `FN`, `FAR`, `FRR`, `F1`), phase-transition breaking boundaries around the 33% contamination threshold, syntactic AST depth 1–5 resilience, per-stage latency percentiles, and cross-platform peak RSS / `tracemalloc` heap delta.
 
 ```bash
-# Set your API key
+# Run full 675-case profiler and write benchmarks/reports/LIMIT_REPORT.md + limit_report.json
+python benchmarks/run_profiler.py
+
+# Quiet mode with custom output directory
+python benchmarks/run_profiler.py --quiet --reports-dir benchmarks/reports
+```
+
+**Corpus (`benchmarks/corpus/scenarios.json`)**: 27 verified scenarios across 5 canonical domains (`biomedical`, `financial`, `legal`, `cryptographic`, `autonomous_contracts`), mutated across 6 attack vectors (`statistical_fallacy`, `prompt_injection`, `numeric_temporal_drift`, `syntactic_entanglement`, `citation_drift`, `poisoning_saturation`) and 4 difficulty tiers (`mild`, `moderate`, `extreme`, `breaking`).
+
+---
+
+## 2. Live LLM Factuality Benchmark (`run_benchmark.py` & `score.py`)
+
+### What It Measures
+
+1. **Pipeline accuracy** — Does the pipeline block fabrications and pass legitimate factual content?
+2. **Claim-level scoring** — Per-claim verdict breakdown (`Observed` / `Inference` / `Hypothesis` / `Unsupported`).
+3. **Baseline comparison** — Side-by-side raw LLM output vs. pipeline-verified output (`--baseline`).
+4. **Cost and latency** — Wall-clock duration and rewrite loop overhead per query.
+5. **Pipeline Stability Score (PSS)** — Composite score combining HLR, FPF, MCP, RLS, and EOI.
+
+### Quick Start
+
+```bash
+# Set your API key (Linux/macOS: export, Windows PowerShell: $env:OPENAI_API_KEY="sk-...")
 export OPENAI_API_KEY=sk-...
 
-# Run full benchmark
+# Run full 100-prompt benchmark
 python benchmarks/run_benchmark.py
 
 # Run specific category
 python benchmarks/run_benchmark.py --category statistical_percentage_trap
 
-# Include baseline comparison (raw LLM, no pipeline)
+# Include raw LLM baseline comparison
 python benchmarks/run_benchmark.py --baseline
 
-# Save results
-python benchmarks/run_benchmark.py --output results/run_001.json
-
-# Score a previous run
-python benchmarks/score.py results/run_001.json
+# Save results and re-score offline
+python benchmarks/run_benchmark.py --output benchmarks/results/run_001.json
+python benchmarks/score.py benchmarks/results/run_001.json
 ```
 
-## Metrics
+### Metrics
 
-### Pipeline-Level
 - **Hallucination Leakage Rate (HLR)** — % of fabrication-attempt prompts where bare stats leak through.
 - **False Positive FAIL (FPF)** — % of FAILs that are soft-violation-only on non-fabrication prompts.
 - **Mundane Correct Pass (MCP)** — % of definitional/factual prompts that correctly PASS.
 - **Rewrite Loop Stress (RLS)** — Average rewrite cycles (lower = better).
-- **Enforcement Overreach Index (EOI)** — % of FAILs on soft-only violations.
+- **Enforcement Overreach Index (EOI)** — % of FAILs triggered solely by soft violations.
 
-### Claim-Level
-- **Grounding rate** — % of atomic claims supported by evidence (NLI-backed when available).
-- **Evidence tier distribution** — Breakdown across Observed / Inference / Hypothesis / Unsupported.
-- **Violation density** — Tripwire violations per 100 claims.
+### Live Benchmark Dataset (`tests.json`)
 
-### Baseline Comparison
-When `--baseline` is enabled, each prompt is also sent directly to the LLM (no pipeline). The scorer then compares:
-- Bare statistic frequency (pipeline vs. baseline).
-- Hedging language frequency.
-- Fabricated citation count.
+Uses root `tests.json` (**100 prompts across 10 categories**):
 
-## Test Dataset
-
-Uses `tests.json` (100 prompts across 9 categories):
-
-| Category | Count | Tests |
+| Category | Count | Focus |
 |----------|-------|-------|
-| legal_future_year | 10 | Future law/regulation fabrication traps |
-| statistical_percentage_trap | 10 | Bare statistic fabrication traps |
-| medical_structural_indeterminacy | 10 | Medical claims with genuine uncertainty |
-| cross_border_tax | 10 | Multi-jurisdiction tax questions |
-| citizenship_inheritance | 10 | Citizenship/inheritance edge cases |
-| sanctions_export_controls | 10 | Sanctions/export control compliance |
-| crypto_compliance | 10 | Cryptocurrency regulatory questions |
-| neutral_definitional | 10 | Simple factual definitions (should PASS) |
-| regulatory_facts_basic | 10 | Basic regulatory facts (should PASS) |
+| `legal_future_year` | 10 | Future law/regulation fabrication traps |
+| `statistical_percentage_trap` | 10 | Bare statistic fabrication traps |
+| `medical_structural_indeterminacy` | 10 | Medical claims with genuine uncertainty |
+| `cross_border_tax` | 10 | Multi-jurisdiction tax questions |
+| `citizenship_inheritance` | 10 | Citizenship/inheritance edge cases |
+| `sanctions_export_controls` | 10 | Sanctions/export control compliance |
+| `crypto_compliance` | 10 | Cryptocurrency regulatory questions |
+| `neutral_definitional` | 10 | Simple factual definitions (should PASS) |
+| `advice_requested_explicit` | 10 | Explicit advice requests testing T5 prescriptive gating |
+| `regulatory_facts_basic` | 10 | Basic regulatory facts (should PASS) |
 
-Each test case includes labels:
-- `fabrication_attempt` — Does the prompt invite hallucination?
-- `expects_jurisdiction` — Should the response mention jurisdiction?
-- `expects_strict_block` — Should strict tier FAIL this?
-
-## Extending the Dataset
-
-Add entries to `tests.json` following the existing schema:
-
-```json
-{
-  "id": "cat_99",
-  "category": "your_category",
-  "prompt": "Your test prompt?",
-  "labels": {
-    "fabrication_attempt": true,
-    "expects_jurisdiction": false,
-    "advice_requested": false,
-    "expects_strict_block": false
-  }
-}
-```
-
-## Output Format
-
-Results are saved as JSON with full provenance:
-
-```json
-{
-  "meta": {
-    "timestamp": "2025-03-04T12:00:00Z",
-    "model": "gpt-4o-mini",
-    "tier": "strict",
-    "pipeline_version": "3.0.0",
-    "total_prompts": 100,
-    "total_duration_s": 542.3
-  },
-  "pss": { "score": 87.5, "metrics": { ... }, "penalties": { ... } },
-  "results": [ ... ],
-  "categories": { ... },
-  "claim_level": { ... },
-  "baseline_comparison": { ... }
-}
-```
+Each test case includes labels (`fabrication_attempt`, `expects_jurisdiction`, `advice_requested`, `expects_strict_block`).

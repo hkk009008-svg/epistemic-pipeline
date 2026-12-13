@@ -409,17 +409,35 @@ def canonical_artifact_bytes(value: BaseModel) -> bytes:
 def _read_regular_file(path: Path, *, label: str) -> bytes:
     """Open once without following the final symlink, then bounded-read that fd."""
     flags = os.O_RDONLY
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
     if hasattr(os, "O_NONBLOCK"):
         flags |= os.O_NONBLOCK
     if hasattr(os, "O_CLOEXEC"):
         flags |= os.O_CLOEXEC
-    if hasattr(os, "O_NOFOLLOW"):
+    has_nofollow = hasattr(os, "O_NOFOLLOW")
+    if has_nofollow:
         flags |= os.O_NOFOLLOW
     fd = -1
     try:
+        lstat_before = os.lstat(path) if not has_nofollow else None
+        if lstat_before is not None and not stat.S_ISREG(lstat_before.st_mode):
+            raise EvaluationDataError(
+                f"{label} must be a regular non-symlink file"
+            )
         fd = os.open(path, flags)
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
+            raise EvaluationDataError(
+                f"{label} must be a regular non-symlink file"
+            )
+        if lstat_before is not None and (
+            lstat_before.st_dev,
+            lstat_before.st_ino,
+        ) != (
+            before.st_dev,
+            before.st_ino,
+        ):
             raise EvaluationDataError(
                 f"{label} must be a regular non-symlink file"
             )
@@ -1632,8 +1650,11 @@ def validate_observation_bundle(
         if case.packet_id != expected_packet_id or expected_packet_id != expected_packet.packet_id:
             raise EvaluationDataError("observation packet ID does not match retrieval")
 
-        def validate_private_span(span: PrivateSpanObservation) -> None:
-            item = retrieval_by_id.get(span.evidence_id)
+        def validate_private_span(
+            span: PrivateSpanObservation,
+            _retrieval_by_id: dict[str, Any] = retrieval_by_id,
+        ) -> None:
+            item = _retrieval_by_id.get(span.evidence_id)
             expected_document = (
                 None if item is None else expected_documents[item.document_id]
             )
@@ -2939,6 +2960,96 @@ async def record_baseline(
     return bundle
 
 
+_SUPPORTS_DIR_FD = (
+    os.name != "nt"
+    and {os.mkdir, os.open, os.stat, os.unlink} <= getattr(os, "supports_dir_fd", set())
+)
+
+
+def _publish_private_json_directory_windows(
+    destination: Path,
+    filename: str,
+    value: BaseModel,
+) -> Path:
+    """Atomic no-clobber private JSON publication on Windows (where dir_fd is unsupported)."""
+    parent = destination.parent
+    temporary_name = f".{filename}.{uuid.uuid4().hex}.tmp"
+    staging_path = destination / temporary_name
+    final_path = destination / filename
+    try:
+        parent_lstat = os.lstat(parent)
+        if not stat.S_ISDIR(parent_lstat.st_mode):
+            raise EvaluationDataError("output parent must be a non-symlink directory")
+        os.mkdir(destination, 0o700)
+        created_destination = os.lstat(destination)
+        if not stat.S_ISDIR(created_destination.st_mode):
+            raise EvaluationDataError("created output path is not a directory")
+
+        output_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        output_fd = os.open(staging_path, output_flags, 0o600)
+        payload = canonical_artifact_bytes(value)
+        with os.fdopen(output_fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+            written_output = os.fstat(handle.fileno())
+            if not stat.S_ISREG(written_output.st_mode):
+                raise EvaluationDataError("private output staging file is not regular")
+            output_identity = (
+                written_output.st_dev,
+                written_output.st_ino,
+                written_output.st_size,
+            )
+
+        staged_output = os.lstat(staging_path)
+        if output_identity != (
+            staged_output.st_dev,
+            staged_output.st_ino,
+            staged_output.st_size,
+        ):
+            raise EvaluationDataError("private output staging file was replaced")
+
+        os.link(staging_path, final_path)
+        linked_output = os.lstat(final_path)
+        if output_identity != (
+            linked_output.st_dev,
+            linked_output.st_ino,
+            linked_output.st_size,
+        ):
+            raise EvaluationDataError("published output does not match staged bytes")
+
+        os.unlink(staging_path)
+        final_named_destination = os.lstat(destination)
+        if (
+            final_named_destination.st_dev,
+            final_named_destination.st_ino,
+        ) != (
+            created_destination.st_dev,
+            created_destination.st_ino,
+        ):
+            raise EvaluationDataError("output directory changed before confirmation")
+        final_output = os.lstat(final_path)
+        if output_identity != (
+            final_output.st_dev,
+            final_output.st_ino,
+            final_output.st_size,
+        ):
+            raise EvaluationDataError("published output changed before confirmation")
+        return final_path
+    except FileExistsError as exc:
+        raise EvaluationDataError("output directory already exists") from exc
+    except EvaluationDataError:
+        raise
+    except OSError as exc:
+        raise EvaluationDataError("private output could not be published") from exc
+    finally:
+        try:
+            if staging_path.exists():
+                os.unlink(staging_path)
+        except OSError:
+            pass
+
+
 def publish_private_json_directory(
     destination: Path,
     filename: str,
@@ -2959,6 +3070,8 @@ def publish_private_json_directory(
     if destination.name in {"", ".", ".."}:
         raise EvaluationDataError("output directory name is unsafe")
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not _SUPPORTS_DIR_FD:
+        return _publish_private_json_directory_windows(destination, filename, value)
     parent_fd = -1
     destination_fd = -1
     confirmed_destination_fd = -1

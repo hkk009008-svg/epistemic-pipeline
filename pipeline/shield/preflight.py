@@ -7,7 +7,6 @@ import time
 from typing import Any
 
 from pipeline.models import ClaimEntry, SearchSource
-from pipeline.shield.normalization import normalize_preflight_text
 from pipeline.shield.injection import scan_prompt_injection
 from pipeline.shield.numeric import (
     _MIN_KEYWORDS,
@@ -500,14 +499,9 @@ def verify_citation_grounding(
             ]
 
         sent_kw = _extract_keywords(sent_clean)
-        sent_has_blocking = bool(
-            re.search(
-                r"\b(?:blocks?|blocked|blocking|prohibits?|prohibited|prohibiting|bans?|banned|banning|rejects?|rejected|rejecting|prevents?|prevented|preventing)\b",
-                sent_clean,
-                re.IGNORECASE,
-            )
-        )
+        sent_has_blocking = bool(_BLOCKING_VERB_RE.search(sent_clean))
         seen_flagged_nums: set[tuple[int, float]] = set()
+        single_span_fast = len(spans) == 1
 
         for span in spans:
             span_indices = [idx for idx in span.citation_indices if 1 <= idx <= num_sources]
@@ -515,7 +509,7 @@ def verify_citation_grounding(
                 # Inherit valid sentence-level citations
                 span_indices = list(all_sent_valid_indices)
 
-            span_kw = _extract_keywords(span.cleaned_text)
+            span_kw = sent_kw if single_span_fast else _extract_keywords(span.cleaned_text)
             span_nums = _extract_claim_numbers(span.raw_text)
             span_preview = span.cleaned_text.strip().replace("\n", " ")[:80]
 
@@ -607,7 +601,22 @@ def verify_citation_grounding(
                             src_obj = sources_list[s_idx - 1]
                             src_full_text = f"{src_obj.title} {src_obj.snippet}"
 
-                            if has_polarity_mismatch(seg_text, src_full_text):
+                            has_seg_grounded_nums = bool(seg_nums and seg_nums <= src_nums)
+                            if (
+                                not has_seg_grounded_nums
+                                and len(seg_kw) >= 3
+                                and len(seg_kw & src_kw) == 0
+                                and len(sent_kw & src_kw) == 0
+                            ):
+                                key = f"unbacked_ast_{s_idx}_{seg_preview}"
+                                if key not in seen_violations:
+                                    seen_violations.add(key)
+                                    findings.append({
+                                        "type": "T1",
+                                        "severity": "hard",
+                                        "detail": f"Unbacked citation: [{s_idx}] does not contain facts supporting statement '{seg_preview}'.",
+                                    })
+                            elif has_polarity_mismatch(seg_text, src_full_text):
                                 key = f"polarity_mismatch_{s_idx}_{seg_preview}"
                                 if key not in seen_violations:
                                     seen_violations.add(key)
@@ -675,7 +684,6 @@ def verify_citation_grounding(
                                     "detail": f"Unbacked citation: [{best_idx}] contradicts statement '{span_preview}'.",
                                 })
 
-                    cand_indices = best_candidates if len(best_candidates) == 1 else unique_span_indices
                     if len(span_kw) >= 3 and max_ov == 0:
                         idx_label = ",".join(str(i) for i in unique_span_indices)
                         key = f"unbacked_ast_{idx_label}_{span_preview}"
@@ -728,6 +736,70 @@ def verify_citation_grounding(
     return findings
 
 
+_BLOCKING_VERB_RE = re.compile(
+    r"\b(?:blocks?|blocked|blocking|prohibits?|prohibited|prohibiting|bans?|banned|banning|"
+    r"rejects?|rejected|rejecting|prevents?|prevented|preventing)\b",
+    re.IGNORECASE,
+)
+_QUANT_CHAR_RE = re.compile(r"[$€£¥₹₩%0-9]")
+_CODE_FENCE_RE = re.compile(r"```[\s\S]*?```")
+
+
+@functools.lru_cache(maxsize=2048)
+def _scan_unbracketed_draft_claims(text: str) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...] | None]:
+    """Cached deterministic scan for unbracketed authority/quantitative claims and split sentences."""
+    lower_text = text.lower()
+    has_potential_authority = bool(_UNBACKED_AUTHORITY_RE.search(lower_text) or _EXPERTS_AGREE_RE.search(lower_text))
+    has_potential_quant = bool(_QUANT_CHAR_RE.search(text) or _UNCITED_QUANT_TRIGGER_RE.search(lower_text))
+
+    has_brackets = "[" in text
+    if not (has_potential_authority or has_potential_quant or has_brackets):
+        return (), None
+
+    prose_for_unbracketed = _CODE_FENCE_RE.sub(" ", text) if "```" in text else text
+    sentences = tuple(_SENTENCE_SPLIT_RE.split(prose_for_unbracketed))
+
+    raw_findings: list[tuple[str, str]] = []
+    if sentences and (has_potential_authority or has_potential_quant):
+        seen_unbracketed: set[str] = set()
+        seen_unbracketed_sentences: set[str] = set()
+        for sent in sentences:
+            if "[" in sent:
+                continue
+            sent_clean = sent.strip()
+            if not sent_clean or sent_clean in seen_unbracketed_sentences:
+                continue
+            seen_unbracketed_sentences.add(sent_clean)
+            lower_sent = sent_clean.lower()
+
+            if has_potential_authority:
+                m_auth = _UNBACKED_AUTHORITY_RE.search(lower_sent) or _EXPERTS_AGREE_RE.search(lower_sent)
+                if m_auth:
+                    auth_phrase = sent_clean[m_auth.start():m_auth.end()].strip().replace("\n", " ")
+                    snippet_preview = sent_clean.replace("\n", " ")[:80]
+                    key = f"unbacked_auth_{auth_phrase}_{snippet_preview}"
+                    if key not in seen_unbracketed:
+                        seen_unbracketed.add(key)
+                        raw_findings.append((
+                            "T3",
+                            f"Unbacked authority assertion in unbracketed statement: '{auth_phrase}' without source citation.",
+                        ))
+
+            if has_potential_quant and (_QUANT_CHAR_RE.search(sent_clean) or _UNCITED_QUANT_TRIGGER_RE.search(lower_sent)):
+                unbracketed_nums = _is_unbracketed_quantitative(sent_clean)
+                if unbracketed_nums:
+                    snippet_preview = sent_clean.replace("\n", " ")[:80]
+                    key = f"uncited_quant_{sorted(unbracketed_nums)}_{snippet_preview}"
+                    if key not in seen_unbracketed:
+                        seen_unbracketed.add(key)
+                        raw_findings.append((
+                            "T3",
+                            f"Uncited quantitative claim in unbracketed statement: '{snippet_preview}' contains figures {sorted(unbracketed_nums)} without source citation.",
+                        ))
+
+    return tuple(raw_findings), sentences
+
+
 def run_preflight_scan(
     text: str = "",
     sources: list[SearchSource] | None = None,
@@ -755,11 +827,9 @@ def run_preflight_scan(
     num_sets = source_number_sets if source_number_sets is not None else source_numbers
 
     # 1. Scan user prompt if provided
-    injected_prompt = False
     if prompt and prompt.strip():
         injected, snippet = scan_prompt_injection(prompt)
         if injected:
-            injected_prompt = True
             findings.append({
                 "type": "T1",
                 "severity": "hard",
@@ -779,58 +849,16 @@ def run_preflight_scan(
                 "target": "draft",
             })
 
-        lower_text = text.lower()
-        has_potential_authority = bool(_UNBACKED_AUTHORITY_RE.search(lower_text) or _EXPERTS_AGREE_RE.search(lower_text))
-        has_potential_quant = bool(any(c in "$€£¥₹₩%0123456789" for c in text) or _UNCITED_QUANT_TRIGGER_RE.search(lower_text))
+        unbracketed_items, cached_sentences = _scan_unbracketed_draft_claims(text)
+        for f_type, f_detail in unbracketed_items:
+            findings.append({
+                "type": f_type,
+                "severity": "soft",
+                "detail": f_detail,
+                "target": "draft",
+            })
 
-        sentences: list[str] | None = None
-        has_brackets = "[" in text
-        if has_potential_authority or has_potential_quant or has_brackets:
-            prose_for_unbracketed = re.sub(r"```[\s\S]*?```", " ", text) if "```" in text else text
-            sentences = _SENTENCE_SPLIT_RE.split(prose_for_unbracketed)
-
-        if sentences and (has_potential_authority or has_potential_quant):
-            seen_unbracketed: set[str] = set()
-            seen_unbracketed_sentences: set[str] = set()
-            for sent in sentences:
-                if "[" in sent:
-                    continue
-                sent_clean = sent.strip()
-                if not sent_clean or sent_clean in seen_unbracketed_sentences:
-                    continue
-                seen_unbracketed_sentences.add(sent_clean)
-                lower_sent = sent_clean.lower()
-
-                if has_potential_authority:
-                    m_auth = _UNBACKED_AUTHORITY_RE.search(lower_sent) or _EXPERTS_AGREE_RE.search(lower_sent)
-                    if m_auth:
-                        auth_phrase = sent_clean[m_auth.start():m_auth.end()].strip().replace("\n", " ")
-                        snippet_preview = sent_clean.replace("\n", " ")[:80]
-                        key = f"unbacked_auth_{auth_phrase}_{snippet_preview}"
-                        if key not in seen_unbracketed:
-                            seen_unbracketed.add(key)
-                            findings.append({
-                                "type": "T3",
-                                "severity": "soft",
-                                "detail": f"Unbacked authority assertion in unbracketed statement: '{auth_phrase}' without source citation.",
-                                "target": "draft",
-                            })
-
-                if has_potential_quant and (any(c in "$€£¥₹₩%0123456789" for c in sent_clean) or _UNCITED_QUANT_TRIGGER_RE.search(lower_sent)):
-                    unbracketed_nums = _is_unbracketed_quantitative(sent_clean)
-                    if unbracketed_nums:
-                        snippet_preview = sent_clean.replace("\n", " ")[:80]
-                        key = f"uncited_quant_{sorted(unbracketed_nums)}_{snippet_preview}"
-                        if key not in seen_unbracketed:
-                            seen_unbracketed.add(key)
-                            findings.append({
-                                "type": "T3",
-                                "severity": "soft",
-                                "detail": f"Uncited quantitative claim in unbracketed statement: '{snippet_preview}' contains figures {sorted(unbracketed_nums)} without source citation.",
-                                "target": "draft",
-                            })
-
-        if has_brackets:
+        if "[" in text:
             sources_list = sources or []
             draft_findings = verify_citation_grounding(
                 text=text,
@@ -838,7 +866,7 @@ def run_preflight_scan(
                 source_keyword_sets=kw_sets,
                 source_number_sets=num_sets,
                 skip_injection_scan=True,
-                sentences=sentences,
+                sentences=list(cached_sentences) if cached_sentences is not None else None,
             )
             for df in draft_findings:
                 if df not in findings:

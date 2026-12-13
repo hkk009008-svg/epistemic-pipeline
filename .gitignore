@@ -5,9 +5,12 @@ run_results.jsonl
 venv/
 .venv/
 .DS_Store
+._*
 *.log
 .idea/
 .vscode/
+.pytest_cache/
+.ruff_cache/
 *.egg-info/
 dist/
 build/

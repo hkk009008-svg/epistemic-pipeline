@@ -5,7 +5,7 @@ import os
 import time
 from typing import Any, Optional
 
-from pipeline.providers.base import LLMProvider, LLMResponse
+from pipeline.providers.base import LLMResponse
 
 
 class OpenAIProvider:
@@ -35,6 +35,7 @@ class OpenAIProvider:
                 system=system,
                 user_content=prompt,
                 response_model=schema,
+                temperature=temperature,
             )
             content = parsed.model_dump_json() if hasattr(parsed, "model_dump_json") else str(parsed)
             latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -50,6 +51,7 @@ class OpenAIProvider:
                 stage_config=stage_cfg,
                 system=system,
                 user_content=prompt,
+                temperature=temperature,
             )
             latency_ms = (time.perf_counter() - t0) * 1000.0
             return LLMResponse(

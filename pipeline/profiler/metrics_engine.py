@@ -10,12 +10,16 @@ Provides formal calculations for:
 from __future__ import annotations
 
 import platform
-import resource
 import statistics
 import sys
 import tracemalloc
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
+from typing import Any, Optional, Sequence
+
+try:
+    import resource
+except ImportError:
+    resource = None  # type: ignore[assignment]
 
 from pydantic import BaseModel, Field
 
@@ -24,25 +28,72 @@ from pydantic import BaseModel, Field
 # Cross-Platform Memory Helpers
 # ---------------------------------------------------------------------------
 
+def _get_windows_peak_rss_bytes() -> int:
+    """Query Win32 GetProcessMemoryInfo PeakWorkingSetSize in bytes."""
+    import ctypes
+    import ctypes.wintypes
+
+    class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.wintypes.DWORD),
+            ("PageFaultCount", ctypes.wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    counters = _PROCESS_MEMORY_COUNTERS()
+    counters.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = ctypes.wintypes.HANDLE
+    proc = kernel32.GetCurrentProcess()
+
+    # K32GetProcessMemoryInfo is in kernel32 on Windows 7+; fallback to psapi
+    get_mem_info = getattr(kernel32, "K32GetProcessMemoryInfo", None)
+    if get_mem_info is None:
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        get_mem_info = psapi.GetProcessMemoryInfo
+    get_mem_info.argtypes = [
+        ctypes.wintypes.HANDLE,
+        ctypes.POINTER(_PROCESS_MEMORY_COUNTERS),
+        ctypes.wintypes.DWORD,
+    ]
+    get_mem_info.restype = ctypes.wintypes.BOOL
+    if get_mem_info(proc, ctypes.byref(counters), counters.cb):
+        return int(counters.PeakWorkingSetSize)
+    current, peak = tracemalloc.get_traced_memory()
+    return max(int(peak), 1024)
+
+
 def get_peak_rss_mb() -> float:
     """Return process peak resident set size in megabytes.
 
     Handles platform differences:
     - macOS (Darwin): ru_maxrss is reported in bytes.
     - Linux / BSD / Solaris: ru_maxrss is reported in kilobytes.
+    - Windows (Win32): PeakWorkingSetSize is reported in bytes.
     """
-    raw_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if sys.platform == "darwin":
-        return round(raw_rss / (1024.0 * 1024.0), 2)
-    return round(raw_rss / 1024.0, 2)
+    if resource is not None:
+        raw_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        if sys.platform == "darwin":
+            return round(raw_rss / (1024.0 * 1024.0), 2)
+        return round(raw_rss / 1024.0, 2)
+    return round(_get_windows_peak_rss_bytes() / (1024.0 * 1024.0), 2)
 
 
 def get_peak_rss_bytes() -> int:
     """Return process peak resident set size in bytes across platforms."""
-    raw_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if sys.platform == "darwin":
-        return int(raw_rss)
-    return int(raw_rss * 1024)
+    if resource is not None:
+        raw_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        if sys.platform == "darwin":
+            return int(raw_rss)
+        return int(raw_rss * 1024)
+    return _get_windows_peak_rss_bytes()
 
 
 # ---------------------------------------------------------------------------

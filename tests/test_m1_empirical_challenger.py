@@ -12,22 +12,18 @@ from __future__ import annotations
 import gc
 import statistics
 import time
-import unicodedata
 from unittest import mock
 
 import pytest
 
-from pipeline.models import ClaimEntry, SearchSource
+from pipeline.models import SearchSource
 from pipeline.pipeline_state import PipelineState
 from pipeline.source_match import (
-    _INJECTION_PATTERN,
-    _CODEBLOCK_INJECTION_PATTERN,
     build_source_keyword_sets,
     build_source_number_sets,
     normalize_preflight_text,
     run_preflight_scan,
     scan_prompt_injection,
-    verify_citation_grounding,
 )
 from pipeline.stages import _verify_text, stage_verify
 
@@ -430,9 +426,7 @@ class TestPreflightLatencyScalingBenchmarks:
             assert injected is False
             
         p50 = statistics.median(latencies_ms)
-        p95 = sorted(latencies_ms)[int(0.95 * len(latencies_ms))]
-        p99 = sorted(latencies_ms)[int(0.99 * len(latencies_ms))]
-        
+
         assert p50 < budget_ms, (
             f"Size {size_name} ({actual_bytes} bytes): P50 latency {p50:.4f}ms exceeded budget {budget_ms}ms"
         )

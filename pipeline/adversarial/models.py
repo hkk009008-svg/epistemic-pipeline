@@ -244,11 +244,13 @@ def _resolve_corpus_path(path: str | Path | None = None) -> Path:
             return p / "scenarios.json"
         return p
 
-    # Standard lookup locations
+    # Standard lookup locations (relative to cwd or repository root)
+    repo_root = Path(__file__).resolve().parent.parent.parent
     candidates = [
+        Path("benchmarks/corpus/scenarios.json"),
+        repo_root / "benchmarks" / "corpus" / "scenarios.json",
         Path("knowledge_data/corpus/scenarios.json"),
-        Path("/Users/hyungkoookkim/epistemic-pipeline/knowledge_data/corpus/scenarios.json"),
-        Path(__file__).resolve().parent.parent.parent / "knowledge_data" / "corpus" / "scenarios.json",
+        repo_root / "knowledge_data" / "corpus" / "scenarios.json",
     ]
     for c in candidates:
         if c.is_file():

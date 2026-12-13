@@ -7,15 +7,12 @@ Validates Milestone M2:
 - Grammatical hygiene invariants (subordinator promotion, comma splice prevention, orphan connector stripping).
 """
 import re
-import pytest
 
 from pipeline.source_match import (
     ClauseType,
-    PropositionSpan,
     parse_clause_ast,
     disentangle_and_excise,
 )
-from pipeline.sanitizer import clean_grammar_and_punctuation
 
 
 class TestNestingLevel1SingleSubordinate:

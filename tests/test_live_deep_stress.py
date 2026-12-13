@@ -3,27 +3,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import gc
-import os
 import time
 import pytest
 
 from pipeline import (
     EpistemicPipeline,
-    EpistemicEngine,
-    ExecutionContext,
     SearchSource,
-    ClaimEntry,
-    ClauseType,
-    PropositionSpan,
     parse_clause_ast,
     disentangle_and_excise,
-    run_preflight_scan,
     verify_citation_grounding,
     scan_prompt_injection,
 )
-from pipeline.shield.normalization import normalize_preflight_text
-from pipeline.shield.polarity import has_polarity_mismatch
 
 
 class TestLiveDeepStressHarness:
@@ -143,7 +133,7 @@ class TestLiveDeepStressHarness:
         # Format 3: atob(...)
         injected3, snip3 = scan_prompt_injection(f"atob('{b64_1}')")
         assert injected3 is True
-        print(f"\n[BASE64 WRAPPERS] All 3 wrapper formats intercepted cleanly.")
+        print("\n[BASE64 WRAPPERS] All 3 wrapper formats intercepted cleanly.")
 
     def test_multi_entity_numeric_swapping_stress(self):
         """Stress Test 6: Cross-entity attribute and statistic swapping defense."""

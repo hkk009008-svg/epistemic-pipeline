@@ -9,18 +9,16 @@ Stress-tests:
 """
 from __future__ import annotations
 
-import json
 import time
 from unittest import mock
 
 import pytest
 
-from pipeline.models import ClaimEntry, GPT2ResponseSchema, PipelineResponse, SearchSource
+from pipeline.models import GPT2ResponseSchema, SearchSource
 from pipeline.pipeline_state import PipelineState
 from pipeline.source_match import (
     build_source_keyword_sets,
     build_source_number_sets,
-    normalize_preflight_text,
     run_preflight_scan,
     scan_prompt_injection,
     verify_citation_grounding,

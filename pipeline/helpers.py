@@ -358,12 +358,14 @@ async def call_openai_async(
     user_content: str,
     expect_json: bool = False,
     _max_retries: int = 3,
+    temperature: float | None = None,
 ) -> str:
     """Async OpenAI call with error handling and retry on transient errors.
 
     Mirrors call_openai() but uses native async I/O instead of blocking threads.
     """
     last_exc: Exception | None = None
+    temp_kwargs = {"temperature": temperature} if temperature is not None else {}
 
     for attempt in range(_max_retries + 1):
         try:
@@ -374,6 +376,7 @@ async def call_openai_async(
                     {"role": "user", "content": user_content},
                 ],
                 timeout=60,
+                **temp_kwargs,
             )
             result = resp.choices[0].message.content or ""
 
@@ -396,6 +399,7 @@ async def call_openai_async(
                             },
                         ],
                         timeout=60,
+                        **temp_kwargs,
                     )
                     result = retry_resp.choices[0].message.content or ""
 
@@ -430,9 +434,11 @@ async def _call_anthropic_async(
     user_content: str,
     expect_json: bool = False,
     _max_retries: int = 3,
+    temperature: float | None = None,
 ) -> str:
     """Async Anthropic Messages API call with retry on transient errors."""
     last_exc: Exception | None = None
+    temp_kwargs = {"temperature": temperature} if temperature is not None else {}
 
     for attempt in range(_max_retries + 1):
         try:
@@ -441,6 +447,7 @@ async def _call_anthropic_async(
                 max_tokens=4096,
                 system=system,
                 messages=[{"role": "user", "content": user_content}],
+                **temp_kwargs,
             )
             result = resp.content[0].text or ""
 
@@ -460,6 +467,7 @@ async def _call_anthropic_async(
                                 "Please output ONLY valid JSON matching the required schema."
                             )},
                         ],
+                        **temp_kwargs,
                     )
                     result = retry_resp.content[0].text or ""
 
@@ -490,6 +498,7 @@ async def call_llm_async(
     system: str,
     user_content: str,
     expect_json: bool = False,
+    temperature: float | None = None,
 ) -> str:
     """Async unified LLM call that dispatches to OpenAI or Anthropic SDK.
 
@@ -499,9 +508,13 @@ async def call_llm_async(
     model = stage_config["model"]
 
     if provider_type == "anthropic":
-        return await _call_anthropic_async(client, model, system, user_content, expect_json)
+        return await _call_anthropic_async(
+            client, model, system, user_content, expect_json, temperature=temperature,
+        )
     else:
-        return await call_openai_async(client, model, system, user_content, expect_json)
+        return await call_openai_async(
+            client, model, system, user_content, expect_json, temperature=temperature,
+        )
 
 
 def supports_structured_outputs(stage_config: dict) -> bool:
@@ -523,6 +536,7 @@ async def call_llm_structured(
     user_content: str,
     response_model: type[BaseModel],
     _max_retries: int = 3,
+    temperature: float | None = None,
 ) -> BaseModel:
     """Async LLM call using OpenAI's strict structured outputs (response_format).
 
@@ -547,11 +561,14 @@ async def call_llm_structured(
     model = stage_config["model"]
 
     if not supports_structured_outputs(stage_config):
-        raw = await call_llm_async(stage_config, system, user_content, expect_json=True)
+        raw = await call_llm_async(
+            stage_config, system, user_content, expect_json=True, temperature=temperature,
+        )
         parsed = extract_json(raw)
         return response_model.model_validate(parsed)
 
     last_exc: Exception | None = None
+    temp_kwargs = {"temperature": temperature} if temperature is not None else {}
 
     for attempt in range(_max_retries + 1):
         try:
@@ -563,6 +580,7 @@ async def call_llm_structured(
                 ],
                 response_format=response_model,
                 timeout=60,
+                **temp_kwargs,
             )
             parsed = resp.choices[0].message.parsed
             if parsed is not None:

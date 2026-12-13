@@ -65,17 +65,17 @@ class PipelineMetrics:
 
     def start(self) -> None:
         """Mark the start of the pipeline run."""
-        self._start_time = time.monotonic()
+        self._start_time = time.perf_counter()
 
     def finish(self) -> None:
         """Mark the end of the pipeline run and compute total duration."""
         if self._start_time > 0:
-            self.total_duration_ms = round((time.monotonic() - self._start_time) * 1000, 1)
+            self.total_duration_ms = round((time.perf_counter() - self._start_time) * 1000, 2)
 
     def start_stage(self, stage: str, provider: str = "", model: str = "") -> StageMetric:
         """Begin timing a pipeline stage."""
         metric = StageMetric(
-            stage=stage, started_at=time.monotonic(),
+            stage=stage, started_at=time.perf_counter(),
             provider=provider, model=model,
         )
         self.stages.append(metric)
@@ -83,8 +83,8 @@ class PipelineMetrics:
 
     def end_stage(self, metric: StageMetric, error: str = "") -> None:
         """End timing a pipeline stage."""
-        metric.ended_at = time.monotonic()
-        metric.duration_ms = round((metric.ended_at - metric.started_at) * 1000, 1)
+        metric.ended_at = time.perf_counter()
+        metric.duration_ms = round((metric.ended_at - metric.started_at) * 1000, 2)
         metric.error = error
 
     def to_dict(self) -> dict:

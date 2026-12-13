@@ -5,11 +5,10 @@ from typing import Callable, List, Optional
 
 from pipeline.core.engine import EpistemicEngine
 from pipeline.models import (
-    PipelineRequest,
     PipelineResponse,
     SearchSource,
 )
-from pipeline.shield.preflight import PreflightResult, run_preflight_scan
+from pipeline.shield.preflight import PreflightResult
 
 
 class EpistemicPipeline:
@@ -53,6 +52,7 @@ class EpistemicPipeline:
         tier: Optional[str] = None,
         output_format: str = "auto",
         stream: bool = False,
+        emit: Optional[Callable] = None,
     ) -> PipelineResponse:
         """Asynchronously run full epistemic generation and verification."""
         return await self.engine.run(
@@ -61,4 +61,5 @@ class EpistemicPipeline:
             tier=tier or self.tier,
             output_format=output_format,
             stream=stream,
+            emit=emit,
         )

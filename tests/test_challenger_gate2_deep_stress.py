@@ -7,24 +7,15 @@ Deeply stress-tests:
 """
 from __future__ import annotations
 
-import re
 import pytest
 
 from pipeline.models import SearchSource
 from pipeline.sanitizer import (
-    _BANNED_EVIDENCE_RE,
     _replace_bare_percents,
-    clean_grammar_and_punctuation,
-    route_prompt,
     sanitize_output,
 )
 from pipeline.source_match import (
-    ClauseType,
-    PropositionSpan,
     disentangle_and_excise,
-    extract_polarity_state,
-    has_polarity_mismatch,
-    normalize_preflight_text,
     parse_clause_ast,
     run_preflight_scan,
     scan_prompt_injection,
@@ -99,6 +90,7 @@ class TestASTMixedClausesStress:
         """Conditional sentence where antecedent is grounded and consequent is unbacked."""
         draft = "If patients take Cardiovax daily [1], complete permanent immunity to all heart disease is guaranteed [1]."
         spans = parse_clause_ast(draft)
+        assert len(spans) >= 2
         findings = verify_citation_grounding(draft, mock_sources)
         assert any("immunity" in f["detail"] or "guaranteed" in f["detail"] or "contradicts" in f["detail"] or "does not contain" in f["detail"] for f in findings)
 
@@ -106,6 +98,7 @@ class TestASTMixedClausesStress:
         """Relative clause with hallucinated claim attached to grounded noun phrase."""
         draft = "OmniCorp achieved revenue growth of 18.5% [2], which completely eliminated all competitor market share across North America [2]."
         spans = parse_clause_ast(draft)
+        assert len(spans) >= 2
         findings = verify_citation_grounding(draft, mock_sources)
         assert any("competitor" in f["detail"] or "market share" in f["detail"] or "eliminated" in f["detail"] for f in findings)
 
@@ -113,6 +106,7 @@ class TestASTMixedClausesStress:
         """Participial clause with grounded main clause and unbacked participle."""
         draft = "Having failed all preliminary safety benchmarks in Phase II [1], Cardiovax demonstrated a 42% reduction in events [1]."
         spans = parse_clause_ast(draft)
+        assert len(spans) >= 2
         findings = verify_citation_grounding(draft, mock_sources)
         # Should flag unbacked participial clause
         assert any("safety benchmarks" in f["detail"] or "failed" in f["detail"] or "Phase II" in f["detail"] for f in findings)

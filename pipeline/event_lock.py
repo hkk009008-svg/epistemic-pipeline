@@ -15,6 +15,7 @@ Supports:
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import errno
 import hashlib
 import json
@@ -22,6 +23,7 @@ import logging
 import os
 import re
 import socket
+import stat
 import tempfile
 import threading
 import time
@@ -34,7 +36,72 @@ from typing import Any, Self
 try:
     import fcntl
 except ImportError:
-    fcntl = None  # type: ignore
+    if os.name == "nt":
+        import ctypes.wintypes
+        import msvcrt
+
+        class _Win32OVERLAPPED(ctypes.Structure):
+            _fields_ = [
+                ("Internal", ctypes.c_void_p),
+                ("InternalHigh", ctypes.c_void_p),
+                ("Offset", ctypes.wintypes.DWORD),
+                ("OffsetHigh", ctypes.wintypes.DWORD),
+                ("hEvent", ctypes.wintypes.HANDLE),
+            ]
+
+        class _Win32FcntlAdapter:
+            """Win32 kernel LockFileEx/UnlockFileEx adapter matching fcntl.flock semantics."""
+
+            LOCK_EX = 0x00000002  # LOCKFILE_EXCLUSIVE_LOCK
+            LOCK_NB = 0x00000001  # LOCKFILE_FAIL_IMMEDIATELY
+            LOCK_UN = 0x00000008
+
+            def __init__(self) -> None:
+                self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                self._kernel32.LockFileEx.argtypes = [
+                    ctypes.wintypes.HANDLE,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
+                    ctypes.POINTER(_Win32OVERLAPPED),
+                ]
+                self._kernel32.LockFileEx.restype = ctypes.wintypes.BOOL
+                self._kernel32.UnlockFileEx.argtypes = [
+                    ctypes.wintypes.HANDLE,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
+                    ctypes.wintypes.DWORD,
+                    ctypes.POINTER(_Win32OVERLAPPED),
+                ]
+                self._kernel32.UnlockFileEx.restype = ctypes.wintypes.BOOL
+
+            def flock(self, fd: int, operation: int) -> None:
+                handle = msvcrt.get_osfhandle(fd)
+                overlapped = _Win32OVERLAPPED()
+                if operation == self.LOCK_UN:
+                    ok = self._kernel32.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(overlapped))
+                    if not ok:
+                        err = ctypes.get_last_error()
+                        if err != 158:  # ERROR_NOT_LOCKED
+                            raise OSError(errno.EINVAL, f"UnlockFileEx failed (winerr={err})")
+                    return
+
+                flags = 0
+                if operation & self.LOCK_EX:
+                    flags |= self.LOCK_EX
+                if operation & self.LOCK_NB:
+                    flags |= self.LOCK_NB
+                ok = self._kernel32.LockFileEx(handle, flags, 0, 1, 0, ctypes.byref(overlapped))
+                if not ok:
+                    err = ctypes.get_last_error()
+                    if err in (33, 5):  # ERROR_LOCK_VIOLATION, ERROR_ACCESS_DENIED
+                        raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+                    raise OSError(errno.ENOLCK, f"LockFileEx failed (winerr={err})")
+
+        fcntl = _Win32FcntlAdapter()  # type: ignore[assignment]
+    else:
+        fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +353,10 @@ class WorktreeEventLock:
         self._active_tier: LockTier | None = None
         self._in_memory_lock: threading.RLock | None = None
         self._async_lock: asyncio.Lock | None = None
+        self._instance_mutex = threading.Lock()
+        self._instance_mutex_held = False
+        self._instance_async_locks: dict[int, asyncio.Lock] = {}
+        self._held_instance_async_lock: asyncio.Lock | None = None
 
     @property
     def is_locked(self) -> bool:
@@ -304,26 +375,42 @@ class WorktreeEventLock:
     # -----------------------------------------------------------------------
 
     def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
-        """Acquires lock adhering to 4-tier fallback hierarchy."""
+        """Acquires lock adhering to 4-tier fallback hierarchy (thread-safe across shared instances)."""
         effective_timeout = float(timeout if timeout is not None else self.timeout_seconds)
         start_time = time.time()
         deadline = start_time + (effective_timeout if blocking else 0.0)
 
-        while True:
-            if self._try_acquire_sync():
-                now = time.time()
-                self._is_locked = True
-                self.diagnostic.is_locked = True
-                self.diagnostic.acquired_at = now
-                self.diagnostic.acquisition_duration_ms = (now - start_time) * 1000.0
-                self.diagnostic.holder_pid = os.getpid()
-                self.diagnostic.lock_id = self._lock_id
-                return True
-
-            if not blocking or time.time() >= deadline:
+        if blocking:
+            rem = max(0.0, deadline - time.time())
+            if not self._instance_mutex.acquire(blocking=True, timeout=rem):
+                return False
+        else:
+            if not self._instance_mutex.acquire(blocking=False):
                 return False
 
-            time.sleep(self.poll_interval)
+        self._instance_mutex_held = True
+        try:
+            while True:
+                if self._try_acquire_sync():
+                    now = time.time()
+                    self._is_locked = True
+                    self.diagnostic.is_locked = True
+                    self.diagnostic.acquired_at = now
+                    self.diagnostic.acquisition_duration_ms = (now - start_time) * 1000.0
+                    self.diagnostic.holder_pid = os.getpid()
+                    self.diagnostic.lock_id = self._lock_id
+                    return True
+
+                if not blocking or time.time() >= deadline:
+                    self._instance_mutex_held = False
+                    self._instance_mutex.release()
+                    return False
+
+                time.sleep(self.poll_interval)
+        except BaseException:
+            self._instance_mutex_held = False
+            self._instance_mutex.release()
+            raise
 
     def release(self) -> None:
         """Releases the acquired lock according to active tier semantics."""
@@ -344,6 +431,12 @@ class WorktreeEventLock:
         finally:
             self._is_locked = False
             self.diagnostic.is_locked = False
+            if self._instance_mutex_held:
+                self._instance_mutex_held = False
+                try:
+                    self._instance_mutex.release()
+                except RuntimeError:
+                    pass
 
     def get_diagnostic(self) -> LockDiagnostic:
         """Returns structured diagnostic inspection."""
@@ -364,31 +457,69 @@ class WorktreeEventLock:
     # Asynchronous Acquisition & Release
     # -----------------------------------------------------------------------
 
+    def _get_instance_async_lock(self) -> asyncio.Lock:
+        loop_id = id(asyncio.get_running_loop())
+        inst_lock = self._instance_async_locks.get(loop_id)
+        if inst_lock is None:
+            inst_lock = asyncio.Lock()
+            self._instance_async_locks[loop_id] = inst_lock
+        return inst_lock
+
     async def acquire_async(self, blocking: bool = True, timeout: float | None = None) -> bool:
-        """Asynchronously acquires lock adhering to 4-tier fallback hierarchy."""
+        """Asynchronously acquires lock adhering to 4-tier fallback hierarchy (safe across shared instances)."""
         effective_timeout = float(timeout if timeout is not None else self.timeout_seconds)
         start_time = time.time()
         deadline = start_time + (effective_timeout if blocking else 0.0)
 
-        while True:
-            if await self._try_acquire_async():
-                now = time.time()
-                self._is_locked = True
-                self.diagnostic.is_locked = True
-                self.diagnostic.acquired_at = now
-                self.diagnostic.acquisition_duration_ms = (now - start_time) * 1000.0
-                self.diagnostic.holder_pid = os.getpid()
-                self.diagnostic.lock_id = self._lock_id
-                return True
-
-            if not blocking or time.time() >= deadline:
+        inst_lock = self._get_instance_async_lock()
+        if not blocking:
+            if inst_lock.locked():
+                return False
+            await inst_lock.acquire()
+        else:
+            rem = max(0.0, deadline - time.time())
+            try:
+                await asyncio.wait_for(inst_lock.acquire(), timeout=rem)
+            except asyncio.TimeoutError:
                 return False
 
-            await asyncio.sleep(self.poll_interval)
+        self._held_instance_async_lock = inst_lock
+        try:
+            while True:
+                if await self._try_acquire_async():
+                    now = time.time()
+                    self._is_locked = True
+                    self.diagnostic.is_locked = True
+                    self.diagnostic.acquired_at = now
+                    self.diagnostic.acquisition_duration_ms = (now - start_time) * 1000.0
+                    self.diagnostic.holder_pid = os.getpid()
+                    self.diagnostic.lock_id = self._lock_id
+                    return True
+
+                if not blocking or time.time() >= deadline:
+                    self._held_instance_async_lock = None
+                    inst_lock.release()
+                    return False
+
+                await asyncio.sleep(self.poll_interval)
+        except BaseException:
+            self._held_instance_async_lock = None
+            if inst_lock.locked():
+                inst_lock.release()
+            raise
 
     async def release_async(self) -> None:
         """Asynchronously releases the acquired lock."""
-        self.release()
+        try:
+            self.release()
+        finally:
+            if self._held_instance_async_lock is not None:
+                inst_lock = self._held_instance_async_lock
+                self._held_instance_async_lock = None
+                try:
+                    inst_lock.release()
+                except RuntimeError:
+                    pass
 
     async def __aenter__(self) -> Self:
         if not await self.acquire_async(blocking=True):
@@ -464,6 +595,9 @@ class WorktreeEventLock:
                 except (PermissionError, OSError) as exc:
                     self._record_fallback(f"GIT_DIR_UNWRITABLE ({exc})", LockTier.TEMP_FLOCK)
                     return False, False
+
+            if os.name == "nt" and not (git_dir.stat().st_mode & stat.S_IWUSR):
+                raise PermissionError(errno.EACCES, f"Read-only git directory: {git_dir}")
 
             lock_file = git_dir / self.lock_filename
             self.diagnostic.resolved_lock_path = str(lock_file)
@@ -591,32 +725,108 @@ class WorktreeEventLock:
         if not is_stale:
             return False
 
-        quarantine_name = (
-            f"{lock_path.name}.stale.{os.getpid()}."
-            f"{time.time_ns()}.{uuid.uuid4().hex[:8]}"
-        )
-        quarantine_path = lock_path.parent / quarantine_name
-
+        claim_path = lock_path.parent / f"{lock_path.name}.evict_claim"
+        claim_fd: int | None = None
         try:
-            os.rename(str(lock_path), str(quarantine_path))
-        except (FileNotFoundError, OSError):
+            claim_fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            try:
+                if (time.time() - claim_path.stat().st_mtime) > 5.0:
+                    claim_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        except OSError:
             return False
 
         try:
-            os.unlink(str(quarantine_path))
-        except OSError:
-            pass
+            if not lock_path.exists():
+                return False
 
-        holder_info = f"PID {metadata.get('pid')}" if metadata else "unreadable"
-        reason = f"Evicted stale Tier 3 lock ({holder_info} on {lock_path})"
-        if reason not in self.diagnostic.fallback_reasons:
-            self.diagnostic.fallback_reasons.append(reason)
-        return True
+            quarantine_name = (
+                f"{lock_path.name}.stale.{os.getpid()}."
+                f"{time.time_ns()}.{uuid.uuid4().hex[:8]}"
+            )
+            quarantine_path = lock_path.parent / quarantine_name
+
+            renamed = False
+            for _ in range(25):
+                try:
+                    os.rename(str(lock_path), str(quarantine_path))
+                    renamed = True
+                    break
+                except FileNotFoundError:
+                    return False
+                except PermissionError:
+                    time.sleep(0.002)
+                except OSError:
+                    return False
+
+            if not renamed:
+                return False
+
+            for _ in range(25):
+                try:
+                    os.unlink(str(quarantine_path))
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    time.sleep(0.002)
+                except OSError:
+                    break
+
+            holder_info = f"PID {metadata.get('pid')}" if metadata else "unreadable"
+            reason = f"Evicted stale Tier 3 lock ({holder_info} on {lock_path})"
+            if reason not in self.diagnostic.fallback_reasons:
+                self.diagnostic.fallback_reasons.append(reason)
+            return True
+        finally:
+            if claim_fd is not None:
+                try:
+                    os.close(claim_fd)
+                except OSError:
+                    pass
+            for _ in range(10):
+                try:
+                    claim_path.unlink(missing_ok=True)
+                    break
+                except PermissionError:
+                    time.sleep(0.001)
+                except OSError:
+                    break
 
     @staticmethod
     def _is_pid_alive(pid: int) -> bool:
         if pid <= 0:
             return False
+        if os.name == "nt":
+            import ctypes.wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [
+                ctypes.wintypes.DWORD,
+                ctypes.wintypes.BOOL,
+                ctypes.wintypes.DWORD,
+            ]
+            kernel32.OpenProcess.restype = ctypes.wintypes.HANDLE
+            kernel32.GetExitCodeProcess.argtypes = [
+                ctypes.wintypes.HANDLE,
+                ctypes.POINTER(ctypes.wintypes.DWORD),
+            ]
+            kernel32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
+            kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
+
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED -> alive under another user
+            try:
+                exit_code = ctypes.wintypes.DWORD(0)
+                ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+                return bool(ok and exit_code.value == 259)  # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
         try:
             os.kill(pid, 0)
             return True
@@ -675,22 +885,42 @@ class WorktreeEventLock:
             self._fd = None
 
     def _release_atomic(self) -> None:
-        if self._lock_path is not None and self._lock_path.exists():
+        if self._lock_path is None or not self._lock_path.exists():
+            return
+
+        should_delete = True
+        for attempt in range(25):
             try:
                 raw = self._lock_path.read_text(encoding="utf-8")
                 current_meta = json.loads(raw)
-                if current_meta.get("lock_id") == self._lock_id:
-                    self._lock_path.unlink(missing_ok=True)
-                else:
+                if current_meta.get("lock_id") != self._lock_id:
                     logger.warning(
                         "Tier 3 lock for %s was superseded by another process. Skipping deletion.",
                         self.target_path,
                     )
+                    should_delete = False
+                break
+            except FileNotFoundError:
+                return
+            except PermissionError:
+                # On Windows, a contender may briefly hold a read handle during stale inspection.
+                time.sleep(0.002)
             except (json.JSONDecodeError, UnicodeDecodeError, ValueError, OSError):
-                try:
-                    self._lock_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                break
+
+        if not should_delete:
+            return
+
+        for attempt in range(50):
+            try:
+                self._lock_path.unlink(missing_ok=True)
+                return
+            except FileNotFoundError:
+                return
+            except PermissionError:
+                time.sleep(0.002)
+            except OSError:
+                return
 
     def _release_in_memory(self) -> None:
         if self._in_memory_lock is not None:

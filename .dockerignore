@@ -1,4 +1,12 @@
 .git
+.venv
+venv
+.DS_Store
+._*
+.pytest_cache
+.ruff_cache
+.agents
+.claude
 __pycache__
 *.pyc
 *.pyo

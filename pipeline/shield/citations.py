@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import functools
 import re
-_CITATION_PATTERN = re.compile(r"\[([\d\s,\-]+)\]")
+_CITATION_PATTERN = re.compile(r"\[([\d\s,;\-]+)\]")
 
 
 _CITATION_SPLIT_RE = re.compile(r"[,;]+")

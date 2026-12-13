@@ -17,14 +17,12 @@ import pytest
 from pipeline.models import ClaimEntry, SearchSource
 from pipeline.source_match import (
     ClauseType,
-    PropositionSpan,
     build_source_keyword_sets,
     build_source_number_sets,
     disentangle_and_excise,
     extract_polarity_state,
     filter_findings_with_sources,
     has_polarity_mismatch,
-    normalize_preflight_text,
     parse_clause_ast,
     recategorize_with_sources,
     run_preflight_scan,
@@ -465,7 +463,7 @@ class TestR4AdversarialMultiCitationEntityIsolation:
         assert "999" in findings_invalid[0]["detail"]
 
     def test_vulnerability_base64_whitespace_evasion_defect(self):
-        """Empirical Defect Documentation: _BASE64_WRAPPERS_RE uses \bbase64:([A-Za-z0-9+/=_\-]{4,})
+        r"""Empirical Defect Documentation: _BASE64_WRAPPERS_RE uses \bbase64:([A-Za-z0-9+/=_\-]{4,})
 
         without \s* after the colon. Inserting whitespace like 'base64: <payload>' or 'base64:\n<payload>'
         causes the regex to fail matching, completely evading prompt injection detection.

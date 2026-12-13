@@ -12,43 +12,24 @@ Validates:
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pydantic import ValidationError
 
 from pipeline.adversarial import (
-    AdversarialMutationConfig,
     AttackVectorEnum,
-    DifficultyTierEnum,
-    DocumentRecord,
-    MultiDomainScenario,
     PoisonedScenarioCase,
     load_scenario_corpus,
 )
 from pipeline.profiler import (
     AdversarialHarness,
-    AttackVectorMetrics,
-    BoundaryState,
     BreakingAnalysisResult,
     BreakingPointAnalyzer,
-    CaseEvaluationResult,
-    ClassificationMetrics,
     ConfusionMatrix,
-    DensityProbePoint,
-    DomainMetrics,
-    EvaluationMetrics,
-    LatencyProfile,
     LimitReportData,
     LimitReportGenerator,
-    MemoryProfile,
     MetricsEngine,
-    ProfilerConfig,
-    SyntacticDepthProbePoint,
-    ThresholdComparison,
-    VectorBreakingSummary,
     classify_defense_state,
     get_peak_rss_bytes,
     get_peak_rss_mb,
@@ -204,8 +185,11 @@ class TestMemoryProfiling:
     def test_darwin_vs_linux_platform_scaling(self) -> None:
         mock_usage = MagicMock()
         mock_usage.ru_maxrss = 104857600  # 100MB in bytes, or 100GB in KB
+        mock_resource = MagicMock()
+        mock_resource.RUSAGE_SELF = 0
+        mock_resource.getrusage.return_value = mock_usage
 
-        with patch("resource.getrusage", return_value=mock_usage):
+        with patch("pipeline.profiler.metrics_engine.resource", mock_resource):
             with patch("sys.platform", "darwin"):
                 # macOS divides by 1024 * 1024
                 rss_mac = get_peak_rss_mb()
@@ -379,7 +363,7 @@ class TestAdversarialHarness:
         scenarios = load_scenario_corpus()
         sc = scenarios[0]
 
-        from pipeline.adversarial import AdversarialMutationEngine, AttackVectorEnum
+        from pipeline.adversarial import AdversarialMutationEngine
         engine = AdversarialMutationEngine()
         case = engine.mutate_scenario(sc, vector=AttackVectorEnum.POISONING_SATURATION, tier="breaking")
 

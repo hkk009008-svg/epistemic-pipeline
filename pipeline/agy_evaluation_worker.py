@@ -123,7 +123,7 @@ def _runtime_identity() -> RuntimeIdentity:
     if len(harnesses) != 1:
         raise RuntimeError("localharness")
     harness_path, harness_bytes = harnesses[0]
-    if harness_path.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+    if os.name != "nt" and (harness_path.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
         raise RuntimeError("localharness mode")
     return RuntimeIdentity(
         sdk_artifact_sha256=aggregate.hexdigest(),
@@ -144,7 +144,7 @@ def _private_directory(value: str) -> str:
     before = path.lstat()
     if not path.is_absolute() or path.is_symlink() or not stat.S_ISDIR(before.st_mode):
         raise RuntimeError("private directory")
-    if stat.S_IMODE(before.st_mode) & 0o077:
+    if os.name != "nt" and (stat.S_IMODE(before.st_mode) & 0o077):
         raise RuntimeError("private directory mode")
     return str(path)
 

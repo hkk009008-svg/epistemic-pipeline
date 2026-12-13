@@ -37,6 +37,7 @@ class PipelineState(TypedDict, total=False):
     search_attempted: bool
     search_note: str
     src_kw_sets: Optional[list]
+    src_num_sets: Optional[list]
 
     # -- System prompts (assembled from flags + date + augmentation) --
     gpt1_system: str
@@ -70,6 +71,7 @@ class PipelineState(TypedDict, total=False):
     violations: list
     gpt2_verdict: str
     findings: list
+    verification_findings: list
     gpt2_reasoning: list
 
     # -- Arbiter (GPT-3) --
@@ -81,6 +83,7 @@ class PipelineState(TypedDict, total=False):
     gpt3_raw: str
 
     # -- Rewrite loop --
+    enable_repair: bool
     rewrite_occurred: bool
     rewrite_output: str
     rewrite_gpt2_raw: str
@@ -93,6 +96,7 @@ class PipelineState(TypedDict, total=False):
     negative_constraints: list[str]
 
     # -- Final --
+    early_return: Optional[Any]
     final_verdict: str
     final_result: str
     confidence: ConfidenceBreakdown

@@ -2085,10 +2085,9 @@ function updateInsightPanel(d) {
     h += '<div class="insight-section-title">Sources</div><div class="insight-src-wrap">';
     d.search_sources.slice(0, 6).forEach(function(s) {
       const t = (s.title || 'Source').trim();
-      const u = (s.url || '').trim();
-      if (u) {
-        var hu = encodeURI(u);
-        h += '<div class="sr-item"><a href="' + hu + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a></div>';
+      const safeUrl = safeHttpUrl(s.url);
+      if (safeUrl) {
+        h += '<div class="sr-item"><a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t) + '</a></div>';
       } else {
         h += '<div class="sr-item">' + esc(t) + '</div>';
       }
@@ -2543,12 +2542,22 @@ document.getElementById('te').addEventListener('change', async function() {
   }
 });
 
+function safeHttpUrl(u) {
+  const s = String(u || '').trim();
+  return /^https?:\\/\\//i.test(s) ? s : '';
+}
+
 function renderSearchSources(sources) {
   if (!sources || !sources.length) return '';
   let h = '<table class="src-tbl"><thead><tr><th>#</th><th>Title</th><th>Snippet</th></tr></thead><tbody>';
   sources.forEach(function(s, i) {
+    const safeUrl = safeHttpUrl(s.url);
     h += '<tr><td>[' + (i+1) + ']</td>';
-    h += '<td><a href="' + esc(s.url) + '" target="_blank">' + esc(s.title) + '</a></td>';
+    if (safeUrl) {
+      h += '<td><a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title) + '</a></td>';
+    } else {
+      h += '<td>' + esc(s.title) + '</td>';
+    }
     h += '<td>' + esc(s.snippet ? s.snippet.slice(0, 180) : '') + '</td></tr>';
   });
   h += '</tbody></table>';
@@ -2580,7 +2589,7 @@ function esc(t) {
 
 function catCls(cat) {
   const c = (cat || '').toLowerCase();
-  if (c === 'supported') return 'cat-sup';
+  if (c === 'supported' || c === 'observed') return 'cat-sup';
   if (c === 'inference') return 'cat-inf';
   if (c === 'hypothesis') return 'cat-hyp';
   if (c === 'unsupported') return 'cat-uns';
@@ -2628,9 +2637,9 @@ function renderConfidence(conf) {
 
 const tripwireLabels = {
   'T1': 'Fabricated Evidence',
-  'T2': 'Unsupported Evidence Reference',
+  'T2': 'Typicality Without Evidence',
   'T3': 'Causal Claim Stated as Fact',
-  'T4': 'Missing Structural Qualifier',
+  'T4': 'Ranking Without Discriminators',
   'T5': 'Prescriptive Creep',
   'T6': 'Reassurance Framing',
   'T7': 'Unverified Current Fact',
@@ -2644,7 +2653,7 @@ function expandViolation(v) {
     return m[1] + ' \u2014 ' + tripwireLabels[m[1]];
   }
   // Match codes at the start like "T7: some detail"
-  const m2 = trimmed.match(/^(T[1-7])(\s*[:\-]\s*)(.*)/);
+  const m2 = trimmed.match(/^(T[1-7])(\\s*[:\\-]\\s*)(.*)/);
   if (m2 && tripwireLabels[m2[1]]) {
     return m2[1] + ' (' + tripwireLabels[m2[1]] + ') \u2014 ' + m2[3];
   }

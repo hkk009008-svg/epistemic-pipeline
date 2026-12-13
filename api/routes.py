@@ -10,6 +10,7 @@ import asyncio
 import concurrent.futures
 import hmac
 import json
+import logging
 import os
 import time
 from collections import defaultdict
@@ -46,6 +47,7 @@ from pipeline.orchestrator import run_pipeline, run_pipeline_async
 from pipeline.stress import generate_stress_results
 
 router = APIRouter()
+logger = logging.getLogger("api.routes")
 
 
 # Allowed hostnames for custom provider endpoints.
@@ -73,7 +75,8 @@ if _extra:
         if not _p:
             continue
         try:
-            _h = urlparse(_p).hostname
+            _candidate = _p if "://" in _p else f"https://{_p}"
+            _h = urlparse(_candidate).hostname
             if _h:
                 _ALLOWED_HOSTS.add(_h.lower())
         except Exception:
@@ -403,7 +406,8 @@ def _stream_pipeline(req: PipelineRequest):
         if isinstance(e, PipelineError):
             yield json.dumps({"type": "error", "detail": e.detail, "status_code": e.status_code}) + "\n"
         else:
-            yield json.dumps({"type": "error", "detail": str(e), "status_code": 500}) + "\n"
+            logger.exception("Unhandled error in sync streaming pipeline")
+            yield json.dumps({"type": "error", "detail": "Internal server error", "status_code": 500}) + "\n"
     elif result_holder:
         yield json.dumps({"type": "result", "data": result_holder[0].model_dump()}) + "\n"
 
@@ -426,33 +430,42 @@ async def _stream_pipeline_async(req: PipelineRequest):
     # Launch the async pipeline as a concurrent task
     pipeline_task = asyncio.create_task(run_pipeline_async(req, emit=_emit))
 
-    deadline = time.monotonic() + _PIPELINE_TIMEOUT
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            pipeline_task.cancel()
-            yield json.dumps({"type": "error", "detail": f"Pipeline timed out after {_PIPELINE_TIMEOUT}s.", "status_code": 504}) + "\n"
-            return
-
-        try:
-            event = await asyncio.wait_for(event_q.get(), timeout=min(remaining, 0.5))
-            yield json.dumps(event) + "\n"
-        except asyncio.TimeoutError:
-            # No event within 0.5s — check if pipeline finished
-            if pipeline_task.done():
-                # Drain remaining events
-                while not event_q.empty():
-                    yield json.dumps(event_q.get_nowait()) + "\n"
-                break
-
-    # Yield the final result or error
     try:
-        result = await pipeline_task
-        yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
-    except PipelineError as e:
-        yield json.dumps({"type": "error", "detail": e.detail, "status_code": e.status_code}) + "\n"
-    except Exception as e:
-        yield json.dumps({"type": "error", "detail": str(e), "status_code": 500}) + "\n"
+        deadline = time.monotonic() + _PIPELINE_TIMEOUT
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                pipeline_task.cancel()
+                yield json.dumps({"type": "error", "detail": f"Pipeline timed out after {_PIPELINE_TIMEOUT}s.", "status_code": 504}) + "\n"
+                return
+
+            try:
+                event = await asyncio.wait_for(event_q.get(), timeout=min(remaining, 0.5))
+                yield json.dumps(event) + "\n"
+            except asyncio.TimeoutError:
+                # No event within 0.5s — check if pipeline finished
+                if pipeline_task.done():
+                    # Drain remaining events
+                    while not event_q.empty():
+                        yield json.dumps(event_q.get_nowait()) + "\n"
+                    break
+
+        # Yield the final result or error
+        try:
+            result = await pipeline_task
+            yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
+        except PipelineError as e:
+            yield json.dumps({"type": "error", "detail": e.detail, "status_code": e.status_code}) + "\n"
+        except Exception:
+            logger.exception("Unhandled error in async streaming pipeline")
+            yield json.dumps({"type": "error", "detail": "Internal server error", "status_code": 500}) + "\n"
+    finally:
+        if not pipeline_task.done():
+            pipeline_task.cancel()
+        try:
+            await pipeline_task
+        except (asyncio.CancelledError, Exception):
+            pass
 
 
 @router.post("/api/pipeline", response_model=PipelineResponse, dependencies=[Depends(rate_limit_dependency)])
@@ -484,6 +497,7 @@ async def pipeline_endpoint(req: PipelineRequest, request: Request):
     except PipelineError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
     except Exception:
+        logger.warning("Async pipeline failed unexpectedly; falling back to sync executor", exc_info=True)
         # Fallback to sync path if async pipeline fails unexpectedly
         loop = asyncio.get_running_loop()
         try:

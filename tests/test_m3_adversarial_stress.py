@@ -337,11 +337,13 @@ class TestSandboxReadonlyEscalation:
             os.chmod(git_dir, 0o555)
 
             # Mock fcntl.flock to fail with ENOLCK (No locks available / NFS lock failure)
-            import fcntl as real_fcntl
+            import pipeline.event_lock as el
+            assert el.fcntl is not None
+
             def mock_flock(fd, operation):
                 raise OSError(errno.ENOLCK, "No record locks available")
 
-            monkeypatch.setattr(real_fcntl, "flock", mock_flock)
+            monkeypatch.setattr(el.fcntl, "flock", mock_flock)
 
             lock = WorktreeEventLock(repo_dir, timeout_seconds=2.0)
             acquired = lock.acquire(blocking=True)
@@ -472,14 +474,10 @@ class TestTier3AtomicLockHardening:
         lock = WorktreeEventLock(target_dir, timeout_seconds=1.0)
         temp_atomic = lock._get_temp_lock_path(suffix=".atomic_lock")
 
-        # Find a confirmed unused PID
+        # Find a confirmed unused PID safely across POSIX and Windows
         dead_pid = 99999999
-        while True:
-            try:
-                os.kill(dead_pid, 0)
-                dead_pid -= 1
-            except ProcessLookupError:
-                break
+        while WorktreeEventLock._is_pid_alive(dead_pid):
+            dead_pid -= 1
 
         payload = {
             "lock_id": "dead_holder_999",
@@ -521,8 +519,8 @@ class TestTier3AtomicLockHardening:
         eviction_results = []
 
         def attempt_eviction(worker_id: int):
-            l = WorktreeEventLock(target_dir)
-            return l._check_and_evict_stale_tier3(temp_atomic)
+            lock_inst = WorktreeEventLock(target_dir)
+            return lock_inst._check_and_evict_stale_tier3(temp_atomic)
 
         with ThreadPoolExecutor(max_workers=8) as executor:
             futures = [executor.submit(attempt_eviction, i) for i in range(8)]
@@ -672,7 +670,12 @@ class TestHighChurnAndSymlinkBoundaries:
         (real_repo / ".git").mkdir()
 
         symlink_repo = tmp_path / "symlink_repo"
-        symlink_repo.symlink_to(real_repo, target_is_directory=True)
+        try:
+            symlink_repo.symlink_to(real_repo, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Symlink privilege not enabled on this Windows host")
+            raise
 
         resolved = resolve_git_dir(symlink_repo)
         assert resolved == (real_repo / ".git").resolve()
@@ -680,7 +683,12 @@ class TestHighChurnAndSymlinkBoundaries:
     def test_resolve_git_dir_broken_symlink(self, tmp_path: Path):
         """Broken symlink does not raise FileNotFoundError or crash."""
         broken = tmp_path / "broken_link"
-        broken.symlink_to(tmp_path / "nonexistent_target_directory", target_is_directory=True)
+        try:
+            broken.symlink_to(tmp_path / "nonexistent_target_directory", target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Symlink privilege not enabled on this Windows host")
+            raise
 
         resolved = resolve_git_dir(broken)
         # Should gracefully resolve target or return path

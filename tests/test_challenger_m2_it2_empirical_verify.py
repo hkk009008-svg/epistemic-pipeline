@@ -1,21 +1,21 @@
-"""Empirical Challenger 2 Verification and Stress Test Script (Iteration 2).
-Exercises all 5 remediated defects and deep adversarial edge cases.
+"""Empirical Challenger 2 Verification and Stress Test Suite (Iteration 2).
+
+Exercises all 5 remediated AST/disentangler defects, deep syntactic nesting,
+middle-relative subject-verb rejoining, and 1,000-iteration determinism.
 """
-import time
+from __future__ import annotations
+
 import statistics
+import time
+
 from pipeline.source_match import (
     ClauseType,
-    PropositionSpan,
-    parse_clause_ast,
     disentangle_and_excise,
-    _CITATION_PATTERN,
-    _parse_citation_group,
+    parse_clause_ast,
 )
-from pipeline.sanitizer import clean_grammar_and_punctuation
 
 
-def test_defect_1_subordinator_precedence():
-    """Verify that -ing subordinators are not shadowed by participials."""
+def _check_defect_1_subordinator_precedence() -> list[tuple[str, ClauseType, str | None, bool]]:
     cases = [
         ("Notwithstanding that clinical trials were delayed [1], efficacy was high [2].", ClauseType.CONCESSIVE, "notwithstanding that"),
         ("Providing that cardiac monitoring is maintained [1], discharge is approved [2].", ClauseType.CONDITIONAL, "providing that"),
@@ -32,8 +32,13 @@ def test_defect_1_subordinator_precedence():
     return results
 
 
-def test_defect_2_noun_phrases_with_ing():
-    """Verify that noun subjects with -ing words are not classified as participials and subjects are preserved."""
+def test_defect_1_subordinator_precedence() -> None:
+    """Verify that -ing subordinators are not shadowed by participials."""
+    for label, got_type, got_sub, ok in _check_defect_1_subordinator_precedence():
+        assert ok, f"{label}: got ({got_type}, {got_sub})"
+
+
+def _check_defect_2_noun_phrases_with_ing() -> list[tuple[str, ClauseType, str | None, str, bool]]:
     cases = [
         ("Promising candidate demonstrated strong binding affinity [1], while control showed none [2].", "Promising candidate demonstrated strong binding affinity [1]."),
         ("The steering committee approved the revised protocol [1], although budget constraints persisted [2].", "The steering committee approved the revised protocol [1]."),
@@ -54,8 +59,13 @@ def test_defect_2_noun_phrases_with_ing():
     return results
 
 
-def test_defect_3_in_clause_conjunctions():
-    """Verify compound subjects and objects with 'and' / 'or' within clauses are not split."""
+def test_defect_2_noun_phrases_with_ing() -> None:
+    """Verify that noun subjects with -ing words are not classified as participials and subjects are preserved."""
+    for label, got_type, got_sub, excised, ok in _check_defect_2_noun_phrases_with_ing():
+        assert ok, f"{label}: got ({got_type}, {got_sub}, {excised!r})"
+
+
+def _check_defect_3_in_clause_conjunctions() -> list[tuple[str, int, int, bool, str]]:
     cases = [
         ("Because cohort A [1] and cohort B [2] demonstrated efficacy [3], regulatory filing proceeded [4].", 2),
         ("If doctors [1] or nurses [2] detect elevated blood pressure [3], medication is administered [4].", 2),
@@ -69,8 +79,13 @@ def test_defect_3_in_clause_conjunctions():
     return results
 
 
-def test_defect_4_multi_citation_formats():
-    """Verify bracketed citation parsing for multi-citations, ranges, semicolons, and spaces."""
+def test_defect_3_in_clause_conjunctions() -> None:
+    """Verify compound subjects and objects with 'and' / 'or' within clauses are not split."""
+    for label, got_cnt, exp_cnt, ok, raw in _check_defect_3_in_clause_conjunctions():
+        assert ok, f"{label}: expected {exp_cnt} spans, got {got_cnt} ({raw!r})"
+
+
+def _check_defect_4_multi_citation_formats() -> list[tuple[str, list[int], list[int], bool]]:
     cases = [
         ("The finding was confirmed in preclinical studies [1, 2].", [1, 2]),
         ("Multiple trials verified the outcome [1, 2, 3].", [1, 2, 3]),
@@ -82,62 +97,47 @@ def test_defect_4_multi_citation_formats():
     results = []
     for sentence, exp_indices in cases:
         spans = parse_clause_ast(sentence)
-        all_indices = []
+        all_indices: list[int] = []
         for s in spans:
             all_indices.extend(s.citation_indices)
-        match = all_indices == exp_indices
-        results.append((sentence[:40], all_indices, exp_indices, match))
+        results.append((sentence[:40], all_indices, exp_indices, all_indices == exp_indices))
     return results
 
 
-def test_defect_5_multi_sentence_scoping():
-    """Verify per-sentence matrix excision and promotion in multi-sentence paragraphs."""
+def test_defect_4_multi_citation_formats() -> None:
+    """Verify bracketed citation parsing for multi-citations, ranges, semicolons, and spaces."""
+    for label, got, exp, ok in _check_defect_4_multi_citation_formats():
+        assert ok, f"{label}: expected {exp}, got {got}"
+
+
+def _check_defect_5_multi_sentence_scoping() -> list[tuple[str, str, bool]]:
     text = (
         "Although trial A succeeded [1], toxicity was observed in cohort B [2]. "
         "Because early results were positive [3], the agency granted fast-track review [4]."
     )
     spans = parse_clause_ast(text)
-    
-    # Excision Scenario 1: Excise span_2 (matrix of sent 1) and span_3 (subordinate of sent 2)
-    # Expected: "Trial A succeeded [1]. The agency granted fast-track review [4]."
     excised_1 = disentangle_and_excise(text, {"span_2", "span_3"}, spans)
-    match_1 = (
-        excised_1 == "Trial A succeeded [1]. The agency granted fast-track review [4]."
-    )
-
-    # Excision Scenario 2: Excise span_1 (subordinate of sent 1) and span_4 (matrix of sent 2)
-    # Expected: "Toxicity was observed in cohort B [2]. Early results were positive [3]."
     excised_2 = disentangle_and_excise(text, {"span_1", "span_4"}, spans)
-    match_2 = (
-        excised_2 == "Toxicity was observed in cohort B [2]. Early results were positive [3]."
-    )
-
-    # Excision Scenario 3: Excise matrix of both sentences (span_2 and span_4)
-    # Expected: "Trial A succeeded [1]. Early results were positive [3]."
     excised_3 = disentangle_and_excise(text, {"span_2", "span_4"}, spans)
-    match_3 = (
-        excised_3 == "Trial A succeeded [1]. Early results were positive [3]."
-    )
-
     return [
-        ("Scenario 1 (excise 2, 3)", excised_1, match_1),
-        ("Scenario 2 (excise 1, 4)", excised_2, match_2),
-        ("Scenario 3 (excise 2, 4)", excised_3, match_3),
+        ("Scenario 1 (excise 2, 3)", excised_1, excised_1 == "Trial A succeeded [1]. The agency granted fast-track review [4]."),
+        ("Scenario 2 (excise 1, 4)", excised_2, excised_2 == "Toxicity was observed in cohort B [2]. Early results were positive [3]."),
+        ("Scenario 3 (excise 2, 4)", excised_3, excised_3 == "Trial A succeeded [1]. Early results were positive [3]."),
     ]
 
 
-def test_stress_deep_nesting_and_middle_relatives():
-    """Test deep nesting levels 1 to 8 and middle relative clause subject-verb rejoining."""
-    # Middle relative clause rejoining
+def test_defect_5_multi_sentence_scoping() -> None:
+    """Verify per-sentence matrix excision and promotion in multi-sentence paragraphs."""
+    for label, output, ok in _check_defect_5_multi_sentence_scoping():
+        assert ok, f"{label}: unexpected output {output!r}"
+
+
+def _check_stress_deep_nesting_and_middle_relatives() -> dict[str, object]:
     sent_rel = "The monoclonal antibody, which was synthesized in 2022 [1], reduced tumor volume by 65% [2]."
     spans_rel = parse_clause_ast(sent_rel)
     excised_rel = disentangle_and_excise(sent_rel, {"span_2"}, spans_rel)
-    # When relative clause (span_2) is excised, subject and verb phrase must re-join
-    # spans_rel: span_1="The monoclonal antibody,", span_2="which was synthesized in 2022 [1],", span_3="reduced tumor volume by 65% [2]."
-    # If span_2 is excised, span 1 + span 3 -> "The monoclonal antibody reduced tumor volume by 65% [2]."
     match_rel = excised_rel == "The monoclonal antibody reduced tumor volume by 65% [2]."
 
-    # Level 5 complex nesting
     sent_l5 = (
         "Having established baseline safety in phase 1 [1], "
         "although comorbidities were frequent [2], "
@@ -149,17 +149,15 @@ def test_stress_deep_nesting_and_middle_relatives():
     spans_l5 = parse_clause_ast(sent_l5)
     l5_count = len(spans_l5) == 6
     l5_slices = all(sent_l5[s.start_char:s.end_char] == s.raw_text for s in spans_l5)
-    
-    # Excise unbacked spans 2, 3, 6
     excised_l5 = disentangle_and_excise(sent_l5, {"span_2", "span_3", "span_6"}, spans_l5)
     l5_excision_valid = (
-        "[2]" not in excised_l5 and
-        "[3]" not in excised_l5 and
-        "[6]" not in excised_l5 and
-        "[1]" in excised_l5 and
-        "[4]" in excised_l5 and
-        "[5]" in excised_l5 and
-        excised_l5.endswith(".")
+        "[2]" not in excised_l5
+        and "[3]" not in excised_l5
+        and "[6]" not in excised_l5
+        and "[1]" in excised_l5
+        and "[4]" in excised_l5
+        and "[5]" in excised_l5
+        and excised_l5.endswith(".")
     )
 
     return {
@@ -172,8 +170,17 @@ def test_stress_deep_nesting_and_middle_relatives():
     }
 
 
-def benchmark_latency_and_determinism():
-    """Benchmark 1,000 iterations for determinism and compute latency percentiles."""
+def test_stress_deep_nesting_and_middle_relatives() -> None:
+    """Test deep nesting levels and middle relative clause subject-verb rejoining."""
+    res = _check_stress_deep_nesting_and_middle_relatives()
+    assert res["middle_relative_match"] is True, f"Got {res['middle_relative_output']!r}"
+    assert res["l5_span_count_6"] is True
+    assert res["l5_slice_identity"] is True
+    assert res["l5_excision_valid"] is True, f"Got {res['l5_excised_text']!r}"
+
+
+def benchmark_latency_and_determinism(iterations: int = 1000) -> dict[str, object]:
+    """Benchmark iterations for determinism and compute latency percentiles."""
     sentence = (
         "Notwithstanding that preliminary safety assays were encouraging [1], "
         "while clinical investigators monitored patient tolerance [2], "
@@ -181,15 +188,15 @@ def benchmark_latency_and_determinism():
         "the medical executive board authorized protocol continuation [4], "
         "which enables full trial completion [5]."
     )
-    
+
     base_spans = parse_clause_ast(sentence)
     base_excised = disentangle_and_excise(sentence, {"span_1", "span_3", "span_5"}, base_spans)
-    
+
     latencies_parse = []
     latencies_excise = []
     latencies_total = []
 
-    for _ in range(1000):
+    for _ in range(iterations):
         t0 = time.perf_counter()
         spans = parse_clause_ast(sentence)
         t1 = time.perf_counter()
@@ -198,13 +205,13 @@ def benchmark_latency_and_determinism():
 
         assert len(spans) == len(base_spans)
         assert excised == base_excised
-        
+
         latencies_parse.append((t1 - t0) * 1000.0)
         latencies_excise.append((t2 - t1) * 1000.0)
         latencies_total.append((t2 - t0) * 1000.0)
 
     return {
-        "iterations": 1000,
+        "iterations": iterations,
         "deterministic": True,
         "parse_p50_ms": statistics.median(latencies_parse),
         "parse_p99_ms": sorted(latencies_parse)[int(0.99 * len(latencies_parse))],
@@ -215,33 +222,25 @@ def benchmark_latency_and_determinism():
     }
 
 
+def test_latency_and_determinism() -> None:
+    """Verify deterministic AST parse + excise over 200 iterations."""
+    res = benchmark_latency_and_determinism(iterations=200)
+    assert res["deterministic"] is True
+    assert float(res["total_avg_ms"]) < 1.0
+
+
 if __name__ == "__main__":
-    print("=== DEFECT 1: -ing Subordinators ===")
-    for r in test_defect_1_subordinator_precedence():
+    for r in _check_defect_1_subordinator_precedence():
         print(f"  {r[0]} -> Type={r[1]}, Subord={r[2]}, Pass={r[3]}")
-
-    print("\n=== DEFECT 2: Noun Phrases with -ing ===")
-    for r in test_defect_2_noun_phrases_with_ing():
+    for r in _check_defect_2_noun_phrases_with_ing():
         print(f"  {r[0]} -> Type={r[1]}, Excised='{r[3]}', Pass={r[4]}")
-
-    print("\n=== DEFECT 3: In-Clause Conjunctions ===")
-    for r in test_defect_3_in_clause_conjunctions():
+    for r in _check_defect_3_in_clause_conjunctions():
         print(f"  {r[0]} -> Spans={r[1]}, Exp={r[2]}, Pass={r[3]}")
-
-    print("\n=== DEFECT 4: Multi-Citation Formats ===")
-    for r in test_defect_4_multi_citation_formats():
+    for r in _check_defect_4_multi_citation_formats():
         print(f"  {r[0]} -> Indices={r[1]}, Exp={r[2]}, Pass={r[3]}")
-
-    print("\n=== DEFECT 5: Multi-Sentence Scoping ===")
-    for r in test_defect_5_multi_sentence_scoping():
+    for r in _check_defect_5_multi_sentence_scoping():
         print(f"  {r[0]} -> Output='{r[1]}', Pass={r[2]}")
-
-    print("\n=== STRESS: Deep Nesting & Relatives ===")
-    stress_res = test_stress_deep_nesting_and_middle_relatives()
-    for k, v in stress_res.items():
+    for k, v in _check_stress_deep_nesting_and_middle_relatives().items():
         print(f"  {k}: {v}")
-
-    print("\n=== BENCHMARK: Latency & Determinism ===")
-    bench_res = benchmark_latency_and_determinism()
-    for k, v in bench_res.items():
+    for k, v in benchmark_latency_and_determinism().items():
         print(f"  {k}: {v}")

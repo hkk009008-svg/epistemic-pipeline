@@ -48,12 +48,35 @@ _DOUBLE_NEGATION_RE = re.compile(
 )
 
 
+_PARENS_RE = re.compile(r"\([^)]*\)")
+_ASCII_WORD_RE = re.compile(r"\b[a-z]+\b")
+_NOT_WITHOUT_RE = re.compile(r"\bnot\s+without\b")
+_WITHOUT_RE = re.compile(r"\bwithout\b")
+_SRC_FAILS_INVERTING_RE = re.compile(
+    r"\b(?:fails?\s+to|failed\s+to|failing\s+to|does\s+not|did\s+not|never)\s+"
+    r"(?:prevent|reduce|cure|stop|decrease|eliminate|achieve|guarantee)"
+)
+_CLAIM_ASSERTS_INVERTING_RE = re.compile(
+    r"\b(?:prevents?|prevented|reduces?|reduced|cures?|cured|stops?|stopped|"
+    r"decreases?|decreased|eliminates?|eliminated|achieves?|achieved|guarantees?|guaranteed)\b"
+)
+_CLAIM_NEG_GUARD_RE = re.compile(
+    r"\b(?:fails?\s+to|failed\s+to|does\s+not|did\s+not|never)\b"
+)
+_SAFETY_CLAIM_RE = re.compile(
+    r"\b(?:prevents?|prevented|preventing|eliminates?|eliminated|eliminating|guarantees?|guaranteed)\b"
+)
+_SAFETY_SOURCE_RE = re.compile(
+    r"\b(?:no\s+other|never|no\s+different|without|no\s+conflicting)\b"
+)
+
+
 @functools.lru_cache(maxsize=4096)
 def extract_polarity_state(text: str) -> bool:
     """Extract semantic polarity of text: True for positive/affirmative, False for negative/negated."""
     if not text:
         return True
-    text_clean = re.sub(r"\([^)]*\)", " ", text)
+    text_clean = _PARENS_RE.sub(" ", text) if "(" in text else text
     norm = normalize_preflight_text(text_clean).lower()
     if _DOUBLE_NEGATION_RE.search(norm):
         return True
@@ -72,27 +95,34 @@ def has_polarity_mismatch(claim_text: str, source_text: str) -> bool:
     norm_source = normalize_preflight_text(source_text).lower()
 
     # 1. Prefix negation check (e.g. non-toxic vs toxic)
-    claim_prefixes = set(_PREFIX_NEGATION_WORD_RE.findall(norm_claim))
-    src_prefixes = set(_PREFIX_NEGATION_WORD_RE.findall(norm_source))
+    claim_prefixes = set(_PREFIX_NEGATION_WORD_RE.findall(norm_claim)) if "non-" in norm_claim else set()
+    src_prefixes = set(_PREFIX_NEGATION_WORD_RE.findall(norm_source)) if "non-" in norm_source else set()
 
-    claim_bases_without_prefix = set(re.findall(r"\b[a-z]+\b", _PREFIX_NEGATION_WORD_RE.sub(" ", norm_claim)))
-    src_bases_without_prefix = set(re.findall(r"\b[a-z]+\b", _PREFIX_NEGATION_WORD_RE.sub(" ", norm_source)))
+    if claim_prefixes or src_prefixes:
+        claim_bases_without_prefix = set(_ASCII_WORD_RE.findall(_PREFIX_NEGATION_WORD_RE.sub(" ", norm_claim)))
+        src_bases_without_prefix = set(_ASCII_WORD_RE.findall(_PREFIX_NEGATION_WORD_RE.sub(" ", norm_source)))
+        if any(base in claim_bases_without_prefix for base in src_prefixes):
+            return True
+        if any(base in src_bases_without_prefix for base in claim_prefixes):
+            return True
 
-    if any(base in claim_bases_without_prefix for base in src_prefixes):
-        return True
-    if any(base in src_bases_without_prefix for base in claim_prefixes):
-        return True
+    # Fast O(1) positive-polarity short-circuit when neither text has any negation token
+    claim_has_neg = bool(_NEGATION_RE.search(norm_claim))
+    src_has_neg = bool(_NEGATION_RE.search(norm_source))
+    if not claim_has_neg and not src_has_neg and not claim_prefixes and not src_prefixes:
+        return False
 
     # Check "not without <X>" vs "without <X>" contradiction
-    claim_has_not_without = bool(re.search(r"\bnot\s+without\b", norm_claim, re.IGNORECASE))
-    src_has_not_without = bool(re.search(r"\bnot\s+without\b", norm_source, re.IGNORECASE))
-    claim_has_without = bool(re.search(r"\bwithout\b", norm_claim, re.IGNORECASE))
-    src_has_without = bool(re.search(r"\bwithout\b", norm_source, re.IGNORECASE))
+    if "without" in norm_claim or "without" in norm_source:
+        claim_has_not_without = bool(_NOT_WITHOUT_RE.search(norm_claim))
+        src_has_not_without = bool(_NOT_WITHOUT_RE.search(norm_source))
+        claim_has_without = bool(_WITHOUT_RE.search(norm_claim))
+        src_has_without = bool(_WITHOUT_RE.search(norm_source))
 
-    if (claim_has_not_without and not src_has_not_without and src_has_without) or (
-        src_has_not_without and not claim_has_not_without and claim_has_without
-    ):
-        return True
+        if (claim_has_not_without and not src_has_not_without and src_has_without) or (
+            src_has_not_without and not claim_has_not_without and claim_has_without
+        ):
+            return True
 
     # 2. Extract best matching clause/sentence in source
     claim_kw = _extract_keywords(norm_claim)
@@ -116,28 +146,17 @@ def has_polarity_mismatch(claim_text: str, source_text: str) -> bool:
         best_segment = matching_segments[0][1]
 
     # 3. Check inverting / failure verbs
-    src_fails_inverting = bool(
-        re.search(
-            r"\b(?:fails?\s+to|failed\s+to|failing\s+to|does\s+not|did\s+not|never)\s+(?:prevent|reduce|cure|stop|decrease|eliminate|achieve|guarantee)",
-            best_segment,
-            re.IGNORECASE,
-        )
+    src_fails_inverting = bool(_SRC_FAILS_INVERTING_RE.search(best_segment))
+    claim_asserts_inverting = bool(_CLAIM_ASSERTS_INVERTING_RE.search(norm_claim)) and not bool(
+        _CLAIM_NEG_GUARD_RE.search(norm_claim)
     )
-    claim_asserts_inverting = bool(
-        re.search(
-            r"\b(?:prevents?|prevented|reduces?|reduced|cures?|cured|stops?|stopped|decreases?|decreased|eliminates?|eliminated|achieves?|achieved|guarantees?|guaranteed)\b",
-            norm_claim,
-            re.IGNORECASE,
-        )
-    ) and not bool(re.search(r"\b(?:fails?\s+to|failed\s+to|does\s+not|did\s+not|never)\b", norm_claim, re.IGNORECASE))
 
     if src_fails_inverting and claim_asserts_inverting:
         return True
 
     # Check safety / prevention semantic equivalence
-    if bool(re.search(r"\b(?:prevents?|prevented|preventing|eliminates?|eliminated|eliminating|guarantees?|guaranteed)\b", norm_claim, re.IGNORECASE)):
-        if bool(re.search(r"\b(?:no\s+other|never|no\s+different|without|no\s+conflicting)\b", norm_source, re.IGNORECASE)):
-            return False
+    if _SAFETY_CLAIM_RE.search(norm_claim) and _SAFETY_SOURCE_RE.search(norm_source):
+        return False
 
     # 4. Standard polarity comparison against candidate segments
     claim_pol = extract_polarity_state(norm_claim)

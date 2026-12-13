@@ -5,6 +5,29 @@ All notable changes to the Epistemic Verification Pipeline are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Modular Pre-Flight Shield (`pipeline/shield/`)** — sub-millisecond deterministic scanner (`run_preflight_scan`, `verify_citation_grounding`) covering Unicode NFKC/ANSI/zero-width/homoglyph normalization, combinatorial `(ActionVerb x Modifier x Target)` prompt-injection detection, recursive Base64 wrapper decoding, semantic polarity/negation mismatch checks, multi-citation entity-attribute isolation (`[1, 2]`, `[1-4]`, `[1; 2; 3]`), and unbracketed quantitative/authority detection.
+- **Syntactic Proposition AST (`pipeline/ast/`)** — deterministic clause decomposition (`parse_clause_ast`) across independent, concessive, conditional, temporal, relative, participial, and coordinate spans, plus surgical unbacked-clause excision and matrix promotion (`disentangle_and_excise`).
+- **Ergonomic Python SDK (`EpistemicPipeline`, `pipeline/core/`, `pipeline/providers/`)** — top-level `EpistemicPipeline` client, `EpistemicEngine`, typed `ExecutionContext` (wired directly into V5 `run_pipeline_async`), and `OpenAIProvider` / `GeminiProvider` adapters.
+- **Isolated Folder-Grounded RAG Lane (`pipeline/knowledge_store.py`, `pipeline/grounded_rag.py`)** — content-addressed local corpus with compare-and-swap revisions, deterministic SQLite FTS5 BM25 evidence packets, claim-first answerer, blind verifier, constrained claim-ID finalizer, append-only `grounded-run-receipt-v1` audit receipts, and `/api/grounded/*` endpoints (`documents`, `sync-folder`, `query`, `receipts`).
+- **Measured Grounded-RAG Baseline v1 & Guarded AGY Evaluation Boundary (`pipeline/grounded_evaluation.py`, `pipeline/agy_evaluation_provider.py`, `scripts/measure_grounded_rag.py`, `scripts/evaluate_grounded_rag.py`)** — hash-bound offline evaluation contracts, observation/adjudication/summary verification CLI, and offline-validated subprocess worker boundary.
+- **Multi-Domain Adversarial Engine & Empirical Limit Profiler (`pipeline/adversarial/`, `pipeline/profiler/`, `benchmarks/run_profiler.py`, `benchmarks/corpus/scenarios.json`)** — 27-scenario 5-domain evidence corpus, 6-vector x 4-tier deterministic mutation engine (675 evaluated cases), confusion/latency/memory profiler, and dual Markdown/JSON `LIMIT_REPORT` generator.
+- **4-Tier Worktree Event Lock (`pipeline/event_lock.py`)** — cross-platform multi-process/async lock hierarchy (`KERNEL_FLOCK` -> `TEMP_FLOCK` -> `USER_SPACE_ATOMIC` with quarantine dead-PID eviction -> `IN_MEMORY_MUTEX`).
+- **V5 Stage-Decomposed Async Orchestrator (`pipeline/stages.py`, `pipeline/pipeline_state.py`)** — modular async pipeline stages with OpenAI structured outputs (`GPT2ResponseSchema`, `GPT3ResponseSchema`), adaptive 33% poisoning guard (`guard_arbiter_decision`), and negative-constraint self-repair loops.
+
+### Changed
+- **Pre-flight performance optimization** — precompiled polarity/numeric regexes, added O(1) clean-ASCII normalization short-circuit, and added positive-polarity fast path, cutting 50KB pre-flight scan latency by >3x.
+- **Synchronous & async pipeline parity** — aligned `run_pipeline` with `req.sources`, `<untrusted_evidence>` snippet boundaries, numeric citation grounding, and `guard_arbiter_decision`.
+- **Expanded deterministic test suite** — grew from 279 tests to **2,794 deterministic tests** across 67 test modules (`tests/` and `tests/e2e/`), enforced in CI alongside Ruff lint checks.
+
+### Fixed
+- **Cross-platform Windows compatibility** — added Win32 `LockFileEx` kernel flock adapter, safe `OpenProcess`/`GetExitCodeProcess` PID liveness checks (avoiding `os.kill(pid, 0)` sending `CTRL_C_EVENT` on Windows), Tier 3 Windows file-sharing release retries, `KnowledgeStore` extended-length (`\\?\`) path normalization and concurrent `EXDEV` `os.replace` handling, `PipelineMetrics` `perf_counter()` high-resolution timing, Win32 `K32GetProcessMemoryInfo` peak RSS reporting, binary `O_BINARY` hashing, and Windows process-tree termination in `agy_evaluation_provider`.
+- **Streaming security & lifecycle hardening (`api/routes.py`)** — redacted unhandled exception details in sync/async streaming NDJSON responses, ensured `pipeline_task` cancellation/cleanup on client disconnect or timeout, and fixed bare-hostname parsing in `ALLOWED_BASE_URLS`.
+- **Web UI fixes (`api/ui.py`)** — added `Observed` category badge styling in `catCls()`, updated `T2`/`T4` tripwire labels to Audit v7 names, sanitized source links to `http(s)://` schemes only, and eliminated JS regex escape `SyntaxWarning`s.
+- **Semicolon multi-citation AST parsing** — prevented `_DELIMITER_PATTERN` from splitting clauses on `;` inside bracketed citations like `[1; 2; 3]` and added `;` support to `_CITATION_PATTERN`.
+
 ## [3.0.0] - 2025-03-04
 
 ### Added
@@ -46,6 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Tavily web search integration.
 - Deterministic routing and sanitization.
 - Embedded web chat UI.
-- 100 real-world test cases across 9 categories.
+- 100 real-world test cases across 10 categories.
 - Pipeline Stability Score (PSS) computation.
 - Docker and Railway deployment support.

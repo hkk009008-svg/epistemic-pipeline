@@ -18,7 +18,6 @@ import asyncio
 import json
 import multiprocessing as mp
 import os
-import signal
 import socket
 import threading
 import time
@@ -457,22 +456,23 @@ def test_stress_tier3_dead_pid_recovery_under_sigkill_contention(tmp_path: Path)
         target=_mp_abandoned_lock_holder, args=(str(repo), ready_event)
     )
     victim.start()
+    try:
+        # Wait for victim to hold lock
+        assert ready_event.wait(timeout=25.0), "Victim failed to acquire lock"
+        victim_pid = victim.pid
+        assert victim_pid is not None
 
-    # Wait for victim to hold lock
-    assert ready_event.wait(timeout=10.0), "Victim failed to acquire lock"
-    victim_pid = victim.pid
-    assert victim_pid is not None
-
-    # Verify lock exists and belongs to victim PID
-    lock_checker = WorktreeEventLock(repo)
-    atomic_lock_file = lock_checker._get_temp_lock_path(suffix=".atomic_lock")
-    assert atomic_lock_file.exists()
-    meta = json.loads(atomic_lock_file.read_text(encoding="utf-8"))
-    assert meta["pid"] == victim_pid
-
-    # 2. Forcibly kill victim with SIGKILL (simulating ungraceful crash / power loss / OOM)
-    os.kill(victim_pid, signal.SIGKILL)
-    victim.join(timeout=5.0)
+        # Verify lock exists and belongs to victim PID
+        lock_checker = WorktreeEventLock(repo)
+        atomic_lock_file = lock_checker._get_temp_lock_path(suffix=".atomic_lock")
+        assert atomic_lock_file.exists()
+        meta = json.loads(atomic_lock_file.read_text(encoding="utf-8"))
+        assert meta["pid"] == victim_pid
+    finally:
+        # 2. Forcibly kill victim abruptly (simulating ungraceful crash / power loss / OOM)
+        if victim.is_alive():
+            victim.kill()
+        victim.join(timeout=5.0)
 
     # 3. Immediately launch 10 competing processes to break the stale lock
     num_competitors = 10
@@ -755,10 +755,12 @@ def test_cascading_dead_pid_recovery_multiprocess(tmp_path: Path):
         ready = ctx.Event()
         victim = ctx.Process(target=_mp_abandoned_lock_holder, args=(str(repo), ready))
         victim.start()
-        assert ready.wait(timeout=10.0), f"Victim wave {wave} failed to acquire lock"
-        v_pid = victim.pid
-        os.kill(v_pid, signal.SIGKILL)
-        victim.join(timeout=5.0)
+        try:
+            assert ready.wait(timeout=25.0), f"Victim wave {wave} failed to acquire lock"
+        finally:
+            if victim.is_alive():
+                victim.kill()
+            victim.join(timeout=5.0)
 
     # Now run 6 workers
     queue = ctx.Queue()

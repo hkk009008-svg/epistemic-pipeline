@@ -16,8 +16,9 @@ _CONTROL_AND_ZERO_WIDTH_CODEPOINTS = {
     127,           # DEL
     *[ord(c) for c in _ZERO_WIDTH_CHARS],
 }
-_TRANSLATE_TABLE = {cp: None for cp in _CONTROL_AND_ZERO_WIDTH_CODEPOINTS}
+_TRANSLATE_TABLE = str.maketrans({cp: None for cp in _CONTROL_AND_ZERO_WIDTH_CODEPOINTS})
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+_ASCII_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 # Latin lookalikes in Cyrillic and Greek to prevent script-swap evasion
@@ -44,10 +45,12 @@ _HOMOGLYPH_TRANSLATE = str.maketrans(_HOMOGLYPH_MAP)
 def normalize_preflight_text(text: str) -> str:
     """Normalize text by stripping ANSI escapes, zero-width chars, control chars, NFKC decomposition, and homoglyph folding.
 
-    Execution latency: ~0.4 µs on ASCII, ~2-5 µs on Unicode payload.
+    Execution latency: ~0.2 µs on clean ASCII, ~2-5 µs on Unicode payload.
     """
     if not text:
         return ""
+    if text.isascii() and not _ASCII_CONTROL_RE.search(text):
+        return text
     t = text
     # Guarded ANSI escape sequence removal must run before translate table
     if "\x1b" in t:

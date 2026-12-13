@@ -1,11 +1,11 @@
-"""Google Gemini LLM provider adapter using official google-genai SDK or httpx fallback."""
+"""Google Gemini LLM provider adapter using the official google-genai SDK."""
 from __future__ import annotations
 
 import os
 import time
 from typing import Any, Optional
 
-from pipeline.providers.base import LLMProvider, LLMResponse
+from pipeline.providers.base import LLMResponse
 
 
 class GeminiProvider:
@@ -45,9 +45,13 @@ class GeminiProvider:
                 config=types.GenerateContentConfig(**config_kwargs) if config_kwargs else None,
             )
             content = resp.text or ""
+            parsed: Any = getattr(resp, "parsed", None)
+            if schema is not None and parsed is None and content and hasattr(schema, "model_validate_json"):
+                parsed = schema.model_validate_json(content)
             latency_ms = (time.perf_counter() - t0) * 1000.0
             return LLMResponse(
                 content=content,
+                parsed=parsed,
                 provider="gemini",
                 model=target_model,
                 latency_ms=latency_ms,

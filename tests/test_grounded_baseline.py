@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -1353,9 +1354,14 @@ def test_benchmark_hash_schema_path_and_span_fail_before_any_model_hook(
             evaluation.load_benchmark(path, digest)
 
     symlink = tmp_path / "benchmark-link.json"
-    symlink.symlink_to(valid_path)
-    with pytest.raises(evaluation.EvaluationDataError, match="non-symlink"):
-        evaluation.load_benchmark(symlink, valid_digest)
+    try:
+        symlink.symlink_to(valid_path)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+    else:
+        with pytest.raises(evaluation.EvaluationDataError, match="non-symlink"):
+            evaluation.load_benchmark(symlink, valid_digest)
 
     assert model_touches == 0
 
@@ -1885,8 +1891,9 @@ def test_score_cli_publishes_explicit_failure_and_returns_nonzero(
     )
     assert summary.result == "FAIL"
     assert summary.thresholds_passed is False
-    assert stat.S_IMODE(output_dir.stat().st_mode) == 0o700
-    assert stat.S_IMODE((output_dir / "summary.json").stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(output_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE((output_dir / "summary.json").stat().st_mode) == 0o600
     summary_digest = evaluation.canonical_model_sha256(summary)
     assert f"summary_sha256={summary_digest}" in score_output
 
@@ -1996,6 +2003,7 @@ def test_hash_bound_loaders_reject_rewritten_observations_and_adjudication(
         )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Exercises POSIX directory-fd fsync race")
 def test_publication_failure_never_deletes_a_raced_replacement(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2027,6 +2035,7 @@ def test_publication_failure_never_deletes_a_raced_replacement(
     assert final_path.read_bytes() == b"raced replacement"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Exercises POSIX dir_fd descriptor race hooks")
 def test_publication_rejects_staging_and_destination_substitution(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2117,6 +2126,7 @@ def test_publication_rejects_staging_and_destination_substitution(
     )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Exercises POSIX dir_fd descriptor race hooks")
 def test_publication_rechecks_directory_after_final_entry_confirmation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2155,6 +2165,7 @@ def test_publication_rechecks_directory_after_final_entry_confirmation(
     )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Exercises POSIX dir_fd descriptor race hooks")
 def test_retained_digest_rejects_post_confirmation_path_substitution(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2204,7 +2215,12 @@ def test_single_open_reader_rejects_a_swap_to_symlink(
         if Path(path) == target and not swapped:
             swapped = True
             target.unlink()
-            target.symlink_to(replacement)
+            try:
+                target.symlink_to(replacement)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) == 1314:
+                    pytest.skip("Symlink privilege not enabled on this Windows host")
+                raise
         return original_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(evaluation.os, "open", swap_before_open)

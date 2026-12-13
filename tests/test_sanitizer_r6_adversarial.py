@@ -10,17 +10,11 @@ Covers:
 """
 from __future__ import annotations
 
-import itertools
-import re
 import string
 import pytest
 
 from pipeline.sanitizer import (
     _BANNED_EVIDENCE_RE,
-    _BARE_PERCENT_RE,
-    _clean_grammar_and_punctuation,
-    _replace_bare_percents,
-    route_prompt,
     sanitize_output,
 )
 

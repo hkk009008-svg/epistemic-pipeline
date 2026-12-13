@@ -9,20 +9,14 @@ from pipeline import (
     ExecutionContext,
     PreflightResult,
     SearchSource,
-    ClaimEntry,
     ClauseType,
-    PropositionSpan,
     parse_clause_ast,
     disentangle_and_excise,
-    run_preflight_scan,
-    verify_citation_grounding,
-    scan_prompt_injection,
 )
 from pipeline.shield.normalization import normalize_preflight_text
 from pipeline.shield.injection import scan_prompt_injection as shield_injection
-from pipeline.shield.numeric import _extract_keywords, _extract_numbers
-from pipeline.shield.polarity import extract_polarity_state, has_polarity_mismatch
-from pipeline.providers import LLMProvider, OpenAIProvider, GeminiProvider
+from pipeline.shield.numeric import _extract_numbers
+from pipeline.shield.polarity import has_polarity_mismatch
 
 
 class TestCleanArchitectureSDK:
@@ -90,6 +84,40 @@ class TestExecutionContext:
         ctx.update({"gpt2_verdict": "FAIL", "violations": ["T1"]})
         assert ctx.gpt2_verdict == "FAIL"
         assert ctx.violations == ["T1"]
+
+    def test_context_method_names_do_not_collide_with_metadata_keys(self):
+        ctx = ExecutionContext(prompt="Q")
+        assert "get" not in ctx
+        assert "update" not in ctx
+        ctx["get"] = "stored_in_metadata"
+        assert "get" in ctx
+        assert ctx["get"] == "stored_in_metadata"
+        assert callable(ctx.get)
+
+    @pytest.mark.asyncio
+    async def test_sdk_forwards_emit_callback(self, monkeypatch):
+        events: list[dict] = []
+        pipeline = EpistemicPipeline.create(tier="light", emit_callback=events.append)
+
+        async def fake_run_pipeline_async(req, emit=None):
+            if emit is not None:
+                emit({"type": "stage", "stage": "routing", "status": "complete"})
+            from pipeline.models import PipelineResponse
+
+            return PipelineResponse.model_construct(
+                final_verdict="PASS",
+                final_result="ok",
+                gpt1_input=req.prompt,
+                gpt1_output="ok",
+                gpt2_raw="{}",
+                gpt2_verdict="PASS",
+            )
+
+        monkeypatch.setattr("pipeline.orchestrator.run_pipeline_async", fake_run_pipeline_async)
+        res = await pipeline.run("What is 2+2?")
+        assert res.final_verdict == "PASS"
+        assert len(events) == 1
+        assert events[0]["stage"] == "routing"
 
 
 class TestShieldModularDirectAccess:

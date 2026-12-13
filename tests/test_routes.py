@@ -522,3 +522,29 @@ class TestGroundedEndpoints:
 
         r = client.get("/api/grounded/receipts/nonexistent_run_id", headers=headers)
         assert r.status_code == 404
+
+
+class TestStreamingSecurityRedaction:
+    """Verify streaming endpoints never leak raw internal exception messages."""
+
+    def test_async_streaming_redacts_unhandled_exceptions(self, monkeypatch):
+        import json as _json
+        import api.routes as routes_mod
+
+        async def boom(req, emit=None):
+            raise RuntimeError("sk-secret-internal-key leaked in exception")
+
+        monkeypatch.setattr(routes_mod, "run_pipeline_async", boom)
+        r = client.post(
+            "/api/pipeline",
+            json={"prompt": "test streaming error", "stream": True},
+            headers={"X-Forwarded-For": "10.200.1.1"},
+        )
+        assert r.status_code == 200
+        lines = [line for line in r.text.splitlines() if line.strip()]
+        assert len(lines) == 1
+        payload = _json.loads(lines[0])
+        assert payload["type"] == "error"
+        assert payload["status_code"] == 500
+        assert payload["detail"] == "Internal server error"
+        assert "sk-secret" not in r.text

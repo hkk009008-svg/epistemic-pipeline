@@ -78,6 +78,7 @@ def _normalize_roman_ordinals(text: str) -> str:
 
 
 _KEYWORD_RE = re.compile(r"[a-zA-Z0-9]+(?:'[a-z]+)?")
+_DIGIT_RE = re.compile(r"\d")
 _DIGIT_OR_CURRENCY_RE = re.compile(r"[\d\$€£¥₹₩]")
 _WORD_NUM_RE = re.compile(
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
@@ -101,8 +102,10 @@ def _extract_keywords(text: str) -> frozenset[str]:
     raw_tokens = _KEYWORD_RE.findall(norm_text)
     res = set()
     for tok in raw_tokens:
+        if not tok.isalpha() and _DIGIT_RE.search(tok):
+            continue
         tok_low = tok.lower()
-        if tok_low in _STOP_WORDS or re.search(r"\d", tok_low):
+        if tok_low in _STOP_WORDS:
             continue
         if len(tok_low) > 1:
             res.add(tok_low)
@@ -265,6 +268,19 @@ def _extract_claim_numbers(text: str) -> frozenset[float]:
     return _extract_numbers(clean_text)
 
 
+_METRIC_SYM_RE = re.compile(r"[\$€£¥₹₩%]")
+_METRIC_UNIT_RE = re.compile(
+    r"\b(?:percent|pct|dollars?|euros?|pounds?|yen|k|thousand|million|billion|trillion|"
+    r"users?|patients?|cases?|margin|rate|increase|decrease|growth|nodes?|instances?|"
+    r"clusters?|servers?|transactions?|degrees?|parameters?|subscribers?|sales|revenue|efficacy)\b",
+    re.IGNORECASE,
+)
+_HIST_YEAR_RE = re.compile(
+    r"\b(?:in|since|during|year|circa|around|founded(?:\s+in)?)\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+
+
 @functools.lru_cache(maxsize=2048)
 def _is_unbracketed_quantitative(sent: str) -> frozenset[float]:
     """Returns non-empty set of quantitative numbers if sent contains factual figures that require citation."""
@@ -274,15 +290,9 @@ def _is_unbracketed_quantitative(sent: str) -> frozenset[float]:
         return frozenset()
 
     # Filter out historical years (e.g. 1000 <= val <= 2099 without metric indicators and with historical context)
-    has_metric_indicators = (
-        bool(re.search(r"[\$€£¥₹₩%]", clean_sent))
-        or bool(re.search(r"\b(?:percent|pct|dollars?|euros?|pounds?|yen|k|thousand|million|billion|trillion|users?|patients?|cases?|margin|rate|increase|decrease|growth|nodes?|instances?|clusters?|servers?|transactions?|degrees?|parameters?|subscribers?|sales|revenue|efficacy)\b", clean_sent, re.IGNORECASE))
-    )
-    if not has_metric_indicators and re.search(r"\b(?:in|since|during|year|circa|around|founded(?:\s+in)?)\s+\d{4}\b", clean_sent, re.IGNORECASE):
-        year_matches = {
-            float(m.group(1))
-            for m in re.finditer(r"\b(?:in|since|during|year|circa|around|founded(?:\s+in)?)\s+(\d{4})\b", clean_sent, re.IGNORECASE)
-        }
+    has_metric_indicators = bool(_METRIC_SYM_RE.search(clean_sent) or _METRIC_UNIT_RE.search(clean_sent))
+    if not has_metric_indicators and _HIST_YEAR_RE.search(clean_sent):
+        year_matches = {float(m.group(1)) for m in _HIST_YEAR_RE.finditer(clean_sent)}
         filtered_nums = frozenset(n for n in nums if n not in year_matches)
         return filtered_nums
 

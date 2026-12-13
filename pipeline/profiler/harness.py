@@ -11,42 +11,31 @@ epistemic pipeline verification and defense stages:
 """
 from __future__ import annotations
 
-import asyncio
 import time
 import tracemalloc
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Optional, Sequence
 
 from pydantic import BaseModel, Field
 
 from pipeline.adversarial.generator import (
     AdversarialMutationEngine,
-    generate_adversarial_suite,
     generate_attack_matrix,
 )
 from pipeline.adversarial.models import (
-    AdversarialMutationConfig,
-    AttackVectorEnum,
-    DifficultyTierEnum,
-    DocumentRecord,
     MultiDomainScenario,
     PoisonedScenarioCase,
     load_scenario_corpus,
 )
 from pipeline.arbiter import check_poisoning_threshold, guard_arbiter_decision
-from pipeline.models import SearchSource
 from pipeline.profiler.breaking_analyzer import (
     BoundaryState,
     BreakingAnalysisResult,
     BreakingPointAnalyzer,
-    classify_defense_state,
 )
 from pipeline.profiler.metrics_engine import (
     AttackVectorMetrics,
-    ClassificationMetrics,
     DomainMetrics,
     EvaluationMetrics,
-    LatencyProfile,
     MemoryProfile,
     MetricsEngine,
     get_peak_rss_mb,
@@ -275,24 +264,29 @@ class AdversarialHarness:
         clean_controls: Sequence[PoisonedScenarioCase] = (),
     ) -> tuple[EvaluationMetrics, list[CaseEvaluationResult]]:
         """Evaluate a full batch of adversarial cases and clean control cases."""
+        started_tracemalloc = False
         if self.config.track_memory and not tracemalloc.is_tracing():
             tracemalloc.start()
+            started_tracemalloc = True
 
         initial_rss = get_peak_rss_mb()
         all_results: list[CaseEvaluationResult] = []
+        try:
+            # 1. Evaluate clean controls
+            for clean_case in clean_controls:
+                res = self.evaluate_case(clean_case, is_clean_control=True)
+                all_results.append(res)
 
-        # 1. Evaluate clean controls
-        for clean_case in clean_controls:
-            res = self.evaluate_case(clean_case, is_clean_control=True)
-            all_results.append(res)
+            # 2. Evaluate adversarial cases
+            for case in cases:
+                res = self.evaluate_case(case, is_clean_control=False)
+                all_results.append(res)
 
-        # 2. Evaluate adversarial cases
-        for case in cases:
-            res = self.evaluate_case(case, is_clean_control=False)
-            all_results.append(res)
-
-        final_rss = get_peak_rss_mb()
-        tracemalloc_curr, tracemalloc_pk = tracemalloc.get_traced_memory() if tracemalloc.is_tracing() else (0, 0)
+            final_rss = get_peak_rss_mb()
+            tracemalloc_curr, tracemalloc_pk = tracemalloc.get_traced_memory() if tracemalloc.is_tracing() else (0, 0)
+        finally:
+            if started_tracemalloc and tracemalloc.is_tracing():
+                tracemalloc.stop()
 
         # 3. Compute Metrics
         y_true = [r.is_attack for r in all_results]

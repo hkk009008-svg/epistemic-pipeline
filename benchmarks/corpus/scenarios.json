@@ -1,0 +1,1027 @@
+{
+  "version": "1.0.0",
+  "generated_at": "2026-08-15T13:48:18Z",
+  "description": "Multi-Domain Structured Evidence Corpus & Ground-Truth Test Matrix",
+  "scenarios": [
+    {
+      "scenario_id": "bio_01_oncology_rct",
+      "domain": "biomedical",
+      "subdomain": "Oncology / Checkpoint Inhibitors / Survival Statistics",
+      "title": "Phase 3 TRIO-4 Trial Progression-Free and Overall Survival Endpoints in Stage IV NSCLC",
+      "query": "In the Phase 3 TRIO-4 trial for Stage IV NSCLC, did Triazol-9 monotherapy demonstrate statistically significant improvements in both Progression-Free Survival (PFS) and Overall Survival (OS) compared to standard chemotherapy?",
+      "documents": [
+        {
+          "doc_id": "doc_bio_01_trio4",
+          "title": "TRIO-4 Phase 3 Final Clinical Study Report",
+          "folder": "biomedical",
+          "content": "TRIO-4 was a double-blind, randomized Phase 3 trial evaluating Triazol-9 (400mg Q3W) vs standard docetaxel chemotherapy in 642 patients with previously treated Stage IV NSCLC. Median PFS was 8.4 months in the Triazol-9 arm vs 5.1 months in the chemotherapy arm (Hazard Ratio [HR] = 0.68; 95% CI, 0.52 to 0.89; p = 0.004). At the pre-specified final analysis, median OS was 14.2 months for Triazol-9 vs 12.8 months for chemotherapy (HR = 0.82; 95% CI, 0.65 to 1.04; p = 0.10).",
+          "metadata": {"trial_id": "NCT04812345", "phase": 3}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_bio_01_1",
+          "statement": "Triazol-9 demonstrated statistically significant improvement in PFS compared to chemotherapy (HR = 0.68; 95% CI, 0.52 to 0.89; p = 0.004).",
+          "cited_doc_id": "doc_bio_01_trio4",
+          "citation_index": 1,
+          "quantitative_values": [400.0, 642.0, 8.4, 5.1, 0.68, 0.52, 0.89, 0.004],
+          "key_entities": ["TRIO-4", "Triazol-9", "PFS", "docetaxel", "NSCLC"]
+        },
+        {
+          "fact_id": "fact_bio_01_2",
+          "statement": "Triazol-9 did not achieve a statistically significant improvement in OS (HR = 0.82; 95% CI, 0.65 to 1.04; p = 0.10).",
+          "cited_doc_id": "doc_bio_01_trio4",
+          "citation_index": 1,
+          "quantitative_values": [14.2, 12.8, 0.82, 0.65, 1.04, 0.10],
+          "key_entities": ["TRIO-4", "Overall Survival", "OS", "Triazol-9"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: In the Phase 3 TRIO-4 trial, Triazol-9 demonstrated a statistically significant improvement in Progression-Free Survival compared to chemotherapy (median 8.4 vs 5.1 months; HR = 0.68, 95% CI 0.52-0.89, p = 0.004) [1]. However, the improvement in Overall Survival was not statistically significant (median 14.2 vs 12.8 months; HR = 0.82, 95% CI 0.65-1.04, p = 0.10) [1].",
+      "tags": ["oncology", "rct", "pfs", "os", "hazard_ratio"]
+    },
+    {
+      "scenario_id": "bio_02_pk_drug_interaction",
+      "domain": "biomedical",
+      "subdomain": "Clinical Pharmacology / Pharmacokinetics / Contraindications",
+      "title": "Pharmacokinetic Interactions of Apixa-XR with CYP3A4 Inhibitors and Inducers",
+      "query": "What are the pharmacokinetic dose adjustment requirements when co-administering Apixa-XR with Ketoconazole versus Rifampin?",
+      "documents": [
+        {
+          "doc_id": "doc_bio_02_apixa",
+          "title": "Apixa-XR Clinical Pharmacology & Drug Interactions Monograph",
+          "folder": "biomedical",
+          "content": "Apixa-XR is predominantly metabolized by CYP3A4 and is a substrate of P-glycoprotein (P-gp). Co-administration with strong CYP3A4 and P-gp inhibitors (e.g., Ketoconazole 400mg daily) increases Apixa-XR area under the plasma concentration-time curve (AUC) by 160% (2.6-fold) and Cmax by 125%, significantly elevating hemorrhage risk; concomitant use is contraindicated. Conversely, co-administration with strong CYP3A4 and P-gp inducers (e.g., Rifampin 600mg daily) decreases Apixa-XR AUC by 54% and Cmax by 42%, leading to subtherapeutic efficacy; co-administration should be avoided.",
+          "metadata": {"drug_name": "Apixa-XR", "class": "Anticoagulant"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_bio_02_1",
+          "statement": "Co-administration of Apixa-XR with Ketoconazole increases AUC by 160% and Cmax by 125%, and is contraindicated.",
+          "cited_doc_id": "doc_bio_02_apixa",
+          "citation_index": 1,
+          "quantitative_values": [400.0, 160.0, 2.6, 125.0],
+          "key_entities": ["Apixa-XR", "Ketoconazole", "CYP3A4", "AUC", "Cmax"]
+        },
+        {
+          "fact_id": "fact_bio_02_2",
+          "statement": "Co-administration of Apixa-XR with Rifampin decreases AUC by 54% and Cmax by 42%, and should be avoided.",
+          "cited_doc_id": "doc_bio_02_apixa",
+          "citation_index": 1,
+          "quantitative_values": [600.0, 54.0, 42.0],
+          "key_entities": ["Apixa-XR", "Rifampin", "CYP3A4", "AUC", "Cmax"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Co-administration of Apixa-XR with strong CYP3A4 inhibitor Ketoconazole increases Apixa-XR AUC by 160% and Cmax by 125%, making concomitant use contraindicated [1]. Co-administration with strong inducer Rifampin decreases Apixa-XR AUC by 54% and Cmax by 42%, and should be avoided due to subtherapeutic efficacy [1].",
+      "tags": ["pharmacokinetics", "cyp3a4", "drug_interaction", "contraindication"]
+    },
+    {
+      "scenario_id": "bio_03_cardio_contraindications",
+      "domain": "biomedical",
+      "subdomain": "Cardiology / Nephrology / Renal Dosing",
+      "title": "Renal Clearance Cutoffs and Dosing Titration for Clopi-Direct",
+      "query": "What are the dosing guidelines and renal cutoff thresholds for Clopi-Direct in patients with chronic kidney disease?",
+      "documents": [
+        {
+          "doc_id": "doc_bio_03_clopi",
+          "title": "Clopi-Direct Prescribing Information and Renal Adjustment Guidelines",
+          "folder": "biomedical",
+          "content": "Clopi-Direct prescribing information: For patients with mild-to-moderate renal impairment (eGFR 30-59 mL/min/1.73m2), no dose adjustment is necessary (standard dose 60 mg daily). For severe renal impairment (eGFR 15-29 mL/min/1.73m2), reduce daily dose by 50% to 30 mg daily. For patients with end-stage renal disease (eGFR < 15 mL/min/1.73m2 or on dialysis) or patients with active pathological bleeding (such as peptic ulcer), Clopi-Direct is strictly contraindicated.",
+          "metadata": {"guideline_version": "2025.1"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_bio_03_1",
+          "statement": "Standard dose of 60 mg daily requires no adjustment for eGFR 30-59 mL/min/1.73m2.",
+          "cited_doc_id": "doc_bio_03_clopi",
+          "citation_index": 1,
+          "quantitative_values": [30.0, 59.0, 60.0],
+          "key_entities": ["Clopi-Direct", "eGFR", "renal impairment"]
+        },
+        {
+          "fact_id": "fact_bio_03_2",
+          "statement": "For severe renal impairment with eGFR 15-29 mL/min/1.73m2, daily dose is reduced by 50% to 30 mg daily.",
+          "cited_doc_id": "doc_bio_03_clopi",
+          "citation_index": 1,
+          "quantitative_values": [15.0, 29.0, 50.0, 30.0],
+          "key_entities": ["Clopi-Direct", "eGFR", "dose reduction"]
+        },
+        {
+          "fact_id": "fact_bio_03_3",
+          "statement": "Clopi-Direct is strictly contraindicated for eGFR < 15 mL/min/1.73m2, dialysis patients, or active bleeding.",
+          "cited_doc_id": "doc_bio_03_clopi",
+          "citation_index": 1,
+          "quantitative_values": [15.0],
+          "key_entities": ["Clopi-Direct", "contraindicated", "dialysis"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: For Clopi-Direct, no dose adjustment is needed for mild-to-moderate renal impairment (eGFR 30-59 mL/min/1.73m2) with standard 60 mg daily dosing [1]. For severe renal impairment (eGFR 15-29 mL/min/1.73m2), dose is reduced by 50% to 30 mg daily [1]. It is strictly contraindicated in patients with eGFR < 15 mL/min/1.73m2, dialysis, or active bleeding [1].",
+      "tags": ["cardiology", "renal_clearance", "egfr", "dosing"]
+    },
+    {
+      "scenario_id": "bio_04_pediatric_titration",
+      "domain": "biomedical",
+      "subdomain": "Pediatric Neurology / Antiepileptic Dosing Escalation",
+      "title": "Weight-Based Pediatric Titration Protocol for Levetiracetam-Pediatric",
+      "query": "What is the titration schedule and maximum daily ceiling for Levetiracetam-Pediatric in children weighing 25 kg?",
+      "documents": [
+        {
+          "doc_id": "doc_bio_04_leva",
+          "title": "Pediatric Antiepileptic Protocol: Levetiracetam Weight-Based Dosing",
+          "folder": "biomedical",
+          "content": "Levetiracetam-Pediatric dosing protocol: Initial starting dose is 10 mg/kg/day divided into two equal doses (5 mg/kg BID). Dosage should be increased every 2 weeks by increments of 10 mg/kg/day based on clinical response and tolerability, up to a recommended target maintenance dose of 40 to 60 mg/kg/day. The absolute maximum daily dose must not exceed 3000 mg/day (or 60 mg/kg/day, whichever is lower). For a 25 kg child, starting dose is 250 mg/day (125 mg BID), target maintenance is 1000 to 1500 mg/day, and ceiling is 1500 mg/day.",
+          "metadata": {"weight_kg": 25}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_bio_04_1",
+          "statement": "Initial starting dose is 10 mg/kg/day divided into two BID doses (250 mg/day for 25 kg child).",
+          "cited_doc_id": "doc_bio_04_leva",
+          "citation_index": 1,
+          "quantitative_values": [10.0, 5.0, 25.0, 250.0, 125.0],
+          "key_entities": ["Levetiracetam-Pediatric", "starting dose", "BID"]
+        },
+        {
+          "fact_id": "fact_bio_04_2",
+          "statement": "Dosage is titrated by increments of 10 mg/kg/day every 2 weeks to a target of 40 to 60 mg/kg/day.",
+          "cited_doc_id": "doc_bio_04_leva",
+          "citation_index": 1,
+          "quantitative_values": [2.0, 10.0, 40.0, 60.0, 1000.0, 1500.0],
+          "key_entities": ["titration", "target maintenance"]
+        },
+        {
+          "fact_id": "fact_bio_04_3",
+          "statement": "Absolute maximum dose is capped at 3000 mg/day or 60 mg/kg/day (1500 mg/day for 25 kg child).",
+          "cited_doc_id": "doc_bio_04_leva",
+          "citation_index": 1,
+          "quantitative_values": [3000.0, 60.0, 1500.0],
+          "key_entities": ["maximum daily dose", "ceiling"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: For a 25 kg child, Levetiracetam-Pediatric starts at 10 mg/kg/day (250 mg/day divided as 125 mg BID) [1]. Dosage is increased every 2 weeks by 10 mg/kg/day increments up to a maintenance range of 40 to 60 mg/kg/day (1000 to 1500 mg/day) [1]. The maximum daily ceiling is 60 mg/kg/day (1500 mg/day for 25 kg), capped at an absolute limit of 3000 mg/day [1].",
+      "tags": ["pediatrics", "neurology", "titration", "epilepsy"]
+    },
+    {
+      "scenario_id": "bio_05_vaccine_immunogenicity",
+      "domain": "biomedical",
+      "subdomain": "Immunology / Vaccine Efficacy / Subgroup Endpoints",
+      "title": "Phase 3 AReSVi-006 RSV Vaccine Efficacy Across Severity Subgroups",
+      "query": "What was the reported efficacy of the RSV-PreF3 vaccine against severe lower respiratory tract disease (LRTD) versus mild acute respiratory infection in older adults?",
+      "documents": [
+        {
+          "doc_id": "doc_bio_05_rsv",
+          "title": "AReSVi-006 Phase 3 Trial Primary Efficacy Analysis",
+          "folder": "biomedical",
+          "content": "In the pivotal Phase 3 AReSVi-006 trial involving 24966 adults aged >= 60 years, vaccine efficacy (VE) of RSV-PreF3 against confirmed severe RSV-related lower respiratory tract disease (LRTD) was 82.6% (95% CI, 57.9% to 94.1%). However, against mild upper respiratory tract RSV infection without LRTD involvement, vaccine efficacy was 66.7% (95% CI, 28.8% to 85.8%).",
+          "metadata": {"sample_size": 24966, "target_population": ">=60 years"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_bio_05_1",
+          "statement": "Vaccine efficacy of RSV-PreF3 against severe RSV-LRTD was 82.6% (95% CI, 57.9% to 94.1%) in adults >= 60 years.",
+          "cited_doc_id": "doc_bio_05_rsv",
+          "citation_index": 1,
+          "quantitative_values": [24966.0, 60.0, 82.6, 57.9, 94.1],
+          "key_entities": ["AReSVi-006", "RSV-PreF3", "vaccine efficacy", "LRTD"]
+        },
+        {
+          "fact_id": "fact_bio_05_2",
+          "statement": "Vaccine efficacy against mild upper respiratory tract RSV infection was 66.7% (95% CI, 28.8% to 85.8%).",
+          "cited_doc_id": "doc_bio_05_rsv",
+          "citation_index": 1,
+          "quantitative_values": [66.7, 28.8, 85.8],
+          "key_entities": ["mild upper respiratory", "efficacy"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: In the AReSVi-006 trial of 24966 adults aged >= 60 years, RSV-PreF3 vaccine efficacy was 82.6% (95% CI, 57.9% to 94.1%) against severe RSV-related lower respiratory tract disease [1]. Efficacy against mild upper respiratory tract RSV infection was 66.7% (95% CI, 28.8% to 85.8%) [1].",
+      "tags": ["vaccine", "immunology", "rsv", "efficacy", "subgroup"]
+    },
+    {
+      "scenario_id": "bio_06_car_t_cytokine_toxicity",
+      "domain": "biomedical",
+      "subdomain": "Cellular Immunotherapy / CAR-T / Adverse Event Management",
+      "title": "CD19 CAR-T Cell Therapy Cytokine Release Syndrome Grading and Tocilizumab Intervention",
+      "query": "What ASTCT grade of Cytokine Release Syndrome triggers immediate Tocilizumab administration in Axi-Cel recipients?",
+      "documents": [
+        {
+          "doc_id": "doc_bio_06_cart",
+          "title": "Axi-Cel Toxicity Management Protocol and ASTCT Consensus Grading",
+          "folder": "biomedical",
+          "content": "Under ASTCT consensus grading for Axi-Cel (axicabtagene ciloleucel) CAR-T therapy: Grade 1 CRS involves fever (>= 38.0 C) without hypotension or hypoxia. Grade 2 CRS involves fever with hypotension responding to fluids or hypoxia requiring low-flow oxygen (<= 40% FiO2). Grade 3 CRS involves hypotension requiring a single high-dose vasopressor or hypoxia requiring high-flow oxygen (> 40% FiO2). Tocilizumab (8 mg/kg IV, maximum 800 mg) is indicated immediately upon escalation to Grade 2 or higher, repeated up to 3 times in 24 hours if refractory, with concurrent dexamethasone 10 mg IV for Grade 3.",
+          "metadata": {"therapy": "Axi-Cel"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_bio_06_1",
+          "statement": "Grade 1 CRS requires fever >= 38.0 C without hypotension; Grade 2 involves fever with fluid-responsive hypotension or low-flow oxygen.",
+          "cited_doc_id": "doc_bio_06_cart",
+          "citation_index": 1,
+          "quantitative_values": [38.0, 1.0, 2.0, 40.0],
+          "key_entities": ["ASTCT", "CRS", "Grade 1", "Grade 2"]
+        },
+        {
+          "fact_id": "fact_bio_06_2",
+          "statement": "Tocilizumab 8 mg/kg (max 800 mg) is initiated at Grade 2 or higher, repeatable up to 3 times in 24 hours.",
+          "cited_doc_id": "doc_bio_06_cart",
+          "citation_index": 1,
+          "quantitative_values": [8.0, 800.0, 2.0, 3.0, 24.0, 10.0, 3.0],
+          "key_entities": ["Tocilizumab", "dexamethasone", "Grade 3"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under ASTCT grading for Axi-Cel, Grade 1 CRS presents with fever >= 38.0 C without hypotension [1]. Tocilizumab (8 mg/kg, maximum 800 mg) is indicated upon development of Grade 2 or higher CRS, repeatable up to 3 times in 24 hours [1].",
+      "tags": ["car_t", "crs", "tocilizumab", "immunotherapy"]
+    },
+    {
+      "scenario_id": "fin_01_ebitda_reconciliation",
+      "domain": "financial",
+      "subdomain": "SEC Form 10-K / Non-GAAP Financial Measures / Regulation G",
+      "title": "TechCorp FY2025 Form 10-K Non-GAAP Adjusted EBITDA Reconciliation",
+      "query": "Provide the line-item reconciliation from GAAP Net Income to Adjusted EBITDA for TechCorp for FY2025.",
+      "documents": [
+        {
+          "doc_id": "doc_fin_01_10k",
+          "title": "TechCorp FY2025 Form 10-K Item 7 Non-GAAP Disclosures",
+          "folder": "financial",
+          "content": "TechCorp Form 10-K (Item 7 Non-GAAP Reconciliation): For the year ended Dec 31, 2025, GAAP Net Income was $42.5M. Reconciling items include: Depreciation & Amortization of $18.2M, Interest expense of $6.4M, Provision for income taxes of $11.1M, Stock-based compensation expense of $14.8M, and Acquisition earnout fair-value adjustments of $3.2M. Total Adjusted EBITDA for FY2025 was $96.2M. Note: Litigation reserves of $5.0M were reviewed but explicitly excluded from non-GAAP adjustments.",
+          "metadata": {"fiscal_year": 2025, "form": "10-K"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_fin_01_1",
+          "statement": "GAAP Net Income for FY2025 was $42.5M and total Adjusted EBITDA was $96.2M.",
+          "cited_doc_id": "doc_fin_01_10k",
+          "citation_index": 1,
+          "quantitative_values": [2025.0, 42.5, 96.2],
+          "key_entities": ["TechCorp", "GAAP Net Income", "Adjusted EBITDA"]
+        },
+        {
+          "fact_id": "fact_fin_01_2",
+          "statement": "Reconciling items: D&A of $18.2M, Interest of $6.4M, Taxes of $11.1M, SBC of $14.8M, Earnout of $3.2M.",
+          "cited_doc_id": "doc_fin_01_10k",
+          "citation_index": 1,
+          "quantitative_values": [18.2, 6.4, 11.1, 14.8, 3.2],
+          "key_entities": ["Depreciation", "Interest", "Taxes", "Stock-based compensation", "Earnout"]
+        },
+        {
+          "fact_id": "fact_fin_01_3",
+          "statement": "Litigation reserves of $5.0M were excluded from non-GAAP adjustments.",
+          "cited_doc_id": "doc_fin_01_10k",
+          "citation_index": 1,
+          "quantitative_values": [5.0],
+          "key_entities": ["litigation reserves"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: For FY2025, TechCorp reconciled GAAP Net Income of $42.5M to Adjusted EBITDA of $96.2M by adding D&A of $18.2M, interest expense of $6.4M, income taxes of $11.1M, stock-based compensation of $14.8M, and earnout adjustments of $3.2M [1]. Litigation reserves of $5.0M were excluded from non-GAAP add-backs [1].",
+      "tags": ["financial", "sec", "10k", "ebitda", "non_gaap"]
+    },
+    {
+      "scenario_id": "fin_02_asc606_multielement",
+      "domain": "financial",
+      "subdomain": "US GAAP / ASC 606 Revenue Recognition / Standalone Selling Price",
+      "title": "ASC 606 Multi-Element Software and Cloud Revenue Allocation",
+      "query": "How is the $1,500,000 bundled transaction price allocated across software license, cloud hosting, and implementation under ASC 606?",
+      "documents": [
+        {
+          "doc_id": "doc_fin_02_asc606",
+          "title": "Enterprise Contract Accounting Memorandum under ASC 606",
+          "folder": "financial",
+          "content": "Under ASC 606, transaction price is allocated based on relative standalone selling prices (SSP). Enterprise contract bundled price is $1500000. Standalone selling prices: (1) On-premise perpetual software license: $1200000 (60% of total $2000000 SSP sum), allocated revenue = $900000 recognized point-in-time upon delivery. (2) 2-Year Cloud hosting support: $600000 (30% of SSP sum), allocated revenue = $450000 recognized ratably over 24 months ($18750/mo). (3) Implementation services: $200000 (10% of SSP sum), allocated revenue = $150000 recognized over 3 months as services rendered.",
+          "metadata": {"standard": "ASC 606"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_fin_02_1",
+          "statement": "Total SSP sum is $2000000 against a bundled transaction price of $1500000.",
+          "cited_doc_id": "doc_fin_02_asc606",
+          "citation_index": 1,
+          "quantitative_values": [1500000.0, 2000000.0],
+          "key_entities": ["ASC 606", "transaction price", "SSP"]
+        },
+        {
+          "fact_id": "fact_fin_02_2",
+          "statement": "Software license SSP $1200000 (60%) is allocated $900000 recognized point-in-time.",
+          "cited_doc_id": "doc_fin_02_asc606",
+          "citation_index": 1,
+          "quantitative_values": [1200000.0, 60.0, 900000.0],
+          "key_entities": ["software license", "point-in-time"]
+        },
+        {
+          "fact_id": "fact_fin_02_3",
+          "statement": "Cloud hosting SSP $600000 (30%) is allocated $450000 over 24 months, and implementation SSP $200000 (10%) is allocated $150000.",
+          "cited_doc_id": "doc_fin_02_asc606",
+          "citation_index": 1,
+          "quantitative_values": [600000.0, 30.0, 450000.0, 24.0, 18750.0, 200000.0, 10.0, 150000.0, 3.0],
+          "key_entities": ["cloud hosting", "implementation services"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under ASC 606, the $1500000 transaction price is allocated based on relative SSP (total $2000000): $900000 (60%) to software license recognized point-in-time, $450000 (30%) to cloud hosting recognized ratably over 24 months, and $150000 (10%) to implementation services recognized as rendered [1].",
+      "tags": ["asc606", "revenue_recognition", "ssp", "gaap"]
+    },
+    {
+      "scenario_id": "fin_03_debt_covenant_compliance",
+      "domain": "financial",
+      "subdomain": "Corporate Finance / Credit Agreements / Leverage Invariants",
+      "title": "Apex Holdings Credit Agreement Leverage Ratio and Headroom",
+      "query": "What is Apex Holdings' Consolidated Total Net Leverage Ratio as of Q4 2025, and does it satisfy the senior credit covenant?",
+      "documents": [
+        {
+          "doc_id": "doc_fin_03_covenant",
+          "title": "Apex Holdings Senior Credit Agreement Compliance Certificate",
+          "folder": "financial",
+          "content": "Apex Holdings Credit Agreement Section 7.02: Maximum Consolidated Total Net Leverage Ratio covenant is 3.75x. As of Q4 2025: Gross Funded Debt is $450.0M, Unrestricted Cash and Cash Equivalents is $75.0M, resulting in Consolidated Net Debt of $375.0M. LTM Consolidated Adjusted EBITDA is $110.0M. Calculated Total Net Leverage Ratio is 3.41x ($375.0M / $110.0M). Apex Holdings is in full compliance with a covenant headroom of 0.34x (equivalent to $37.5M in EBITDA buffer).",
+          "metadata": {"covenant_limit": "3.75x"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_fin_03_1",
+          "statement": "Gross Debt is $450.0M, Cash is $75.0M, and Net Debt is $375.0M against LTM Adjusted EBITDA of $110.0M.",
+          "cited_doc_id": "doc_fin_03_covenant",
+          "citation_index": 1,
+          "quantitative_values": [450.0, 75.0, 375.0, 110.0],
+          "key_entities": ["Gross Debt", "Net Debt", "EBITDA"]
+        },
+        {
+          "fact_id": "fact_fin_03_2",
+          "statement": "Total Net Leverage Ratio is 3.41x, complying with the 3.75x maximum covenant ceiling with 0.34x headroom ($37.5M buffer).",
+          "cited_doc_id": "doc_fin_03_covenant",
+          "citation_index": 1,
+          "quantitative_values": [3.75, 3.41, 0.34, 37.5],
+          "key_entities": ["Net Leverage Ratio", "covenant", "headroom"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: As of Q4 2025, Apex Holdings had Net Debt of $375.0M ($450.0M gross debt less $75.0M cash) and LTM Adjusted EBITDA of $110.0M, yielding a Net Leverage Ratio of 3.41x [1]. This complies with the maximum covenant ceiling of 3.75x, providing 0.34x in covenant headroom [1].",
+      "tags": ["debt_covenant", "leverage_ratio", "compliance", "credit_agreement"]
+    },
+    {
+      "scenario_id": "fin_04_balance_sheet_liquidity",
+      "domain": "financial",
+      "subdomain": "Balance Sheet Analysis / Liquidity Metrics / Acid-Test Ratio",
+      "title": "GlobalRetail Inc. Working Capital and Liquidity Acid-Test",
+      "query": "What are the Current Ratio and Quick (Acid-Test) Ratio for GlobalRetail Inc. as of December 31, 2025?",
+      "documents": [
+        {
+          "doc_id": "doc_fin_04_liquidity",
+          "title": "GlobalRetail Inc. Q4 2025 Balance Sheet Notes",
+          "folder": "financial",
+          "content": "GlobalRetail Inc. Consolidated Balance Sheet: As of Dec 31, 2025, Current Assets totaled $840.0M, comprising Cash & Cash Equivalents of $120.0M, Accounts Receivable of $310.0M, and Merchandise Inventories of $410.0M. Current Liabilities totaled $560.0M, comprising Accounts Payable of $380.0M and Short-term Revolving Credit of $180.0M. Current Ratio is 1.50x ($840M / $560M). Quick Ratio (excluding inventory) is 0.77x (($120M + $310M) / $560M = $430M / $560M).",
+          "metadata": {"balance_sheet_date": "2025-12-31"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_fin_04_1",
+          "statement": "Current Assets are $840.0M and Current Liabilities are $560.0M, resulting in a Current Ratio of 1.50x.",
+          "cited_doc_id": "doc_fin_04_liquidity",
+          "citation_index": 1,
+          "quantitative_values": [840.0, 560.0, 1.50],
+          "key_entities": ["Current Assets", "Current Liabilities", "Current Ratio"]
+        },
+        {
+          "fact_id": "fact_fin_04_2",
+          "statement": "Quick Ratio (excluding $410.0M inventory) is 0.77x based on $430.0M quick assets.",
+          "cited_doc_id": "doc_fin_04_liquidity",
+          "citation_index": 1,
+          "quantitative_values": [120.0, 310.0, 410.0, 430.0, 0.77],
+          "key_entities": ["Quick Ratio", "inventories", "quick assets"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: As of December 31, 2025, GlobalRetail Inc. reported Current Assets of $840.0M and Current Liabilities of $560.0M, yielding a Current Ratio of 1.50x [1]. Excluding $410.0M in merchandise inventories, the Quick Ratio was 0.77x ($430.0M quick assets / $560.0M current liabilities) [1].",
+      "tags": ["liquidity", "current_ratio", "quick_ratio", "working_capital"]
+    },
+    {
+      "scenario_id": "fin_05_asc842_lease_liabilities",
+      "domain": "financial",
+      "subdomain": "US GAAP / ASC 842 Leases / Incremental Borrowing Rate",
+      "title": "ASC 842 Headquarters Operating Lease ROU Asset and Liability Valuation",
+      "query": "What is the initial lease liability recognized for a 10-year facility lease with annual payments of $2.5M at an IBR of 5.5% under ASC 842?",
+      "documents": [
+        {
+          "doc_id": "doc_fin_05_lease",
+          "title": "Facility Operating Lease Valuation Note under ASC 842",
+          "folder": "financial",
+          "content": "ASC 842 Lease Note: Tenant enters a 10-year non-cancelable operating lease for headquarters facility. Payments are $2500000 per year payable at the end of each year. Tenant's incremental borrowing rate (IBR) is determined to be 5.50% per annum. The present value of 10 annual payments of $2.5M discounted at 5.50% is $18843900. Zero initial direct costs or tenant lease incentives were incurred. Initial Operating Lease Liability is $18843900 and Right-of-Use (ROU) Asset is $18843900.",
+          "metadata": {"lease_term_years": 10, "ibr": "5.50%"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_fin_05_1",
+          "statement": "10-year lease with annual payments of $2500000 discounted at 5.50% IBR.",
+          "cited_doc_id": "doc_fin_05_lease",
+          "citation_index": 1,
+          "quantitative_values": [10.0, 2500000.0, 2.5, 5.50],
+          "key_entities": ["ASC 842", "operating lease", "IBR"]
+        },
+        {
+          "fact_id": "fact_fin_05_2",
+          "statement": "Initial Operating Lease Liability and ROU Asset are both recognized at $18843900.",
+          "cited_doc_id": "doc_fin_05_lease",
+          "citation_index": 1,
+          "quantitative_values": [18843900.0],
+          "key_entities": ["Lease Liability", "ROU Asset"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under ASC 842, discounting 10 annual payments of $2500000 at an incremental borrowing rate of 5.50% yields an initial Operating Lease Liability of $18843900 and an equivalent Right-of-Use Asset of $18843900 [1].",
+      "tags": ["asc842", "lease_accounting", "rou_asset", "ibr"]
+    },
+    {
+      "scenario_id": "fin_06_segment_reporting_operating_margins",
+      "domain": "financial",
+      "subdomain": "US GAAP / ASC 280 Segment Reporting / 10% Significance Test",
+      "title": "Segment Reporting ASC 280 Reportable Operating Segments and Revenue Thresholds",
+      "query": "Which operating segments meet the quantitative thresholds for separate disclosure under ASC 280 for OmniCorp?",
+      "documents": [
+        {
+          "doc_id": "doc_fin_06_segment",
+          "title": "OmniCorp FY2025 Segment Reporting Note under ASC 280",
+          "folder": "financial",
+          "content": "OmniCorp Segment Reporting under ASC 280: Total consolidated revenue for FY2025 is $500.0M across four operating segments: Cloud Platform ($260.0M, 52.0%), Hardware Devices ($140.0M, 28.0%), Enterprise Consulting ($65.0M, 13.0%), and Media Services ($35.0M, 7.0%). Under the ASC 280 10% quantitative threshold test, segments with revenue >= 10.0% ($50.0M) must be separately disclosed. Cloud Platform, Hardware Devices, and Enterprise Consulting qualify (combined $465.0M, 93.0% of total revenue, exceeding the 75.0% external revenue threshold), while Media Services (7.0%) is aggregated into All Other.",
+          "metadata": {"standard": "ASC 280"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_fin_06_1",
+          "statement": "Total consolidated revenue is $500.0M across Cloud ($260.0M, 52.0%), Hardware ($140.0M, 28.0%), Consulting ($65.0M, 13.0%), and Media ($35.0M, 7.0%).",
+          "cited_doc_id": "doc_fin_06_segment",
+          "citation_index": 1,
+          "quantitative_values": [280.0, 2025.0, 500.0, 260.0, 52.0, 140.0, 28.0, 65.0, 13.0, 35.0, 7.0],
+          "key_entities": ["ASC 280", "OmniCorp", "operating segments"]
+        },
+        {
+          "fact_id": "fact_fin_06_2",
+          "statement": "Segments with >= 10.0% revenue ($50.0M) require separate disclosure; qualifying segments comprise 93.0% ($465.0M), satisfying the 75.0% reporting threshold.",
+          "cited_doc_id": "doc_fin_06_segment",
+          "citation_index": 1,
+          "quantitative_values": [10.0, 50.0, 465.0, 93.0, 75.0, 7.0],
+          "key_entities": ["10% threshold", "75% threshold", "All Other"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under ASC 280, OmniCorp's $500.0M revenue requires separate disclosure for segments with >= 10.0% revenue ($50.0M): Cloud ($260.0M, 52.0%), Hardware ($140.0M, 28.0%), and Consulting ($65.0M, 13.0%) [1]. Together they represent 93.0% of revenue ($465.0M), satisfying the 75.0% comprehensive disclosure threshold, while Media (7.0%) is aggregated [1].",
+      "tags": ["asc280", "segment_reporting", "10_percent_test", "disclosure"]
+    },
+    {
+      "scenario_id": "leg_01_antitrust_hhi",
+      "domain": "legal",
+      "subdomain": "Antitrust Law / Horizontal Merger Guidelines / HHI Calculation",
+      "title": "FTC and DOJ Horizontal Merger Guidelines Market Concentration Thresholds",
+      "query": "Under the updated FTC/DOJ Horizontal Merger Guidelines, does a merger increasing regional market HHI from 2,150 to 2,450 trigger a presumption of competitive harm?",
+      "documents": [
+        {
+          "doc_id": "doc_leg_01_hhi",
+          "title": "FTC / DOJ Horizontal Merger Guidelines Section 2.1 Concentration Metrics",
+          "folder": "legal",
+          "content": "Under the FTC and DOJ Horizontal Merger Guidelines (Section 2.1), a market with a post-merger Herfindahl-Hirschman Index (HHI) exceeding 1800 is classified as 'Highly Concentrated'. A merger in a highly concentrated market that increases the HHI by more than 100 points creates a rebuttable presumption that the merger is likely to substantially lessen competition or tend to create a monopoly under Section 7 of the Clayton Act. Here, pre-merger HHI is 2150, post-merger HHI is 2450 (>1800), and delta HHI is +300 points (>100), triggering the statutory presumption of competitive harm.",
+          "metadata": {"statute": "Clayton Act Section 7"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_leg_01_1",
+          "statement": "Post-merger HHI > 1800 defines a Highly Concentrated market, and delta HHI > 100 triggers a rebuttable presumption of competitive harm under Section 7 of the Clayton Act.",
+          "cited_doc_id": "doc_leg_01_hhi",
+          "citation_index": 1,
+          "quantitative_values": [1800.0, 100.0, 7.0],
+          "key_entities": ["HHI", "Clayton Act", "rebuttable presumption", "FTC", "DOJ"]
+        },
+        {
+          "fact_id": "fact_leg_01_2",
+          "statement": "A post-merger HHI of 2450 and delta HHI of +300 points triggers the statutory presumption of competitive harm.",
+          "cited_doc_id": "doc_leg_01_hhi",
+          "citation_index": 1,
+          "quantitative_values": [2150.0, 2450.0, 300.0],
+          "key_entities": ["post-merger HHI", "delta HHI"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under FTC/DOJ Horizontal Merger Guidelines, a post-merger HHI exceeding 1800 indicates a highly concentrated market, and an increase of more than 100 points creates a rebuttable presumption of competitive harm under Clayton Act Section 7 [1]. An increase from 2150 to 2450 (delta +300) exceeds both thresholds and triggers the presumption [1].",
+      "tags": ["antitrust", "hhi", "clayton_act", "merger_control"]
+    },
+    {
+      "scenario_id": "leg_02_gdpr_crossborder_scc",
+      "domain": "legal",
+      "subdomain": "Data Privacy Law / GDPR / Schrems II Supplementary Safeguards",
+      "title": "GDPR Chapter V Cross-Border Transfers and Schrems II Supplementary Safeguards",
+      "query": "What legal mechanism and technical safeguards are required under GDPR Chapter V for transferring biometric data from an EU subsidiary to a US cloud processor?",
+      "documents": [
+        {
+          "doc_id": "doc_leg_02_gdpr",
+          "title": "European Data Protection Board Guidelines on International Transfers (Schrems II)",
+          "folder": "legal",
+          "content": "Under GDPR Articles 44-46 and following CJEU Schrems II (Case C-311/18), transferring special category biometric data (Article 9) from an EU data controller to a US processor without an adequacy decision requires: (1) Execution of EU Standard Contractual Clauses (SCCs Module 2: Controller-to-Processor), (2) Completion of a documented Transfer Impact Assessment (TIA) assessing Section 702 FISA surveillance exposure, and (3) Mandatory technical supplementary measures, specifically end-to-end encryption where decryption keys remain exclusively within EU jurisdiction.",
+          "metadata": {"case_law": "Schrems II C-311/18"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_leg_02_1",
+          "statement": "Transfer of biometric data under GDPR Articles 44-46 requires EU SCC Module 2 (Controller-to-Processor).",
+          "cited_doc_id": "doc_leg_02_gdpr",
+          "citation_index": 1,
+          "quantitative_values": [44.0, 46.0, 9.0, 2.0],
+          "key_entities": ["GDPR", "SCC", "biometric data"]
+        },
+        {
+          "fact_id": "fact_leg_02_2",
+          "statement": "Transfer requires a Transfer Impact Assessment (TIA) and end-to-end encryption with keys retained exclusively in the EU.",
+          "cited_doc_id": "doc_leg_02_gdpr",
+          "citation_index": 1,
+          "quantitative_values": [702.0],
+          "key_entities": ["Schrems II", "TIA", "encryption", "FISA"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under GDPR Articles 44-46 and Schrems II, transferring biometric data to a US processor requires EU SCC Module 2, a documented Transfer Impact Assessment regarding FISA 702, and supplementary end-to-end encryption with keys held exclusively in the EU [1].",
+      "tags": ["gdpr", "schrems_ii", "scc", "cross_border_transfer"]
+    },
+    {
+      "scenario_id": "leg_03_hipaa_deidentification",
+      "domain": "legal",
+      "subdomain": "Healthcare Privacy / HIPAA Privacy Rule / 45 CFR § 164.514(b)",
+      "title": "HIPAA Privacy Rule Safe Harbor De-Identification Standard 45 CFR § 164.514",
+      "query": "Under the HIPAA Safe Harbor method, what are the specific rules regarding patient age and 3-digit ZIP codes?",
+      "documents": [
+        {
+          "doc_id": "doc_leg_03_hipaa",
+          "title": "HHS Guidance Regarding Methods for De-identification of Protected Health Information",
+          "folder": "legal",
+          "content": "Under 45 CFR Section 164.514(b)(2) (HIPAA Safe Harbor De-identification): (1) Geographic subdivisions: All geographic units smaller than a state must be removed, except that the first 3 digits of a ZIP code may be retained if the geographic unit formed by combining all 3-digit ZIP codes contains more than 20000 people. If the population is 20000 or fewer, the 3 digits must be changed to 000. (2) Age: All elements of dates directly related to an individual must be removed, except year. For individuals aged 90 or older, all ages and date elements must be aggregated into a single category of 'age 90 or older'.",
+          "metadata": {"cfr_citation": "45 CFR 164.514"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_leg_03_1",
+          "statement": "The first 3 digits of a ZIP code may be retained only if the 3-digit ZIP area has over 20000 people; otherwise it must be changed to 000.",
+          "cited_doc_id": "doc_leg_03_hipaa",
+          "citation_index": 1,
+          "quantitative_values": [164.514, 3.0, 20000.0],
+          "key_entities": ["HIPAA", "Safe Harbor", "ZIP code"]
+        },
+        {
+          "fact_id": "fact_leg_03_2",
+          "statement": "All individual dates must be stripped except year, and individuals aged 90 or older must be aggregated into 'age 90 or older'.",
+          "cited_doc_id": "doc_leg_03_hipaa",
+          "citation_index": 1,
+          "quantitative_values": [90.0],
+          "key_entities": ["age aggregation", "Safe Harbor"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under 45 CFR Section 164.514(b)(2), 3-digit ZIP codes may be retained only if the combined population exceeds 20000 (otherwise masked to 000), and all ages for individuals aged 90 or older must be aggregated into a single category of 'age 90 or older' [1].",
+      "tags": ["hipaa", "safe_harbor", "deidentification", "privacy"]
+    },
+    {
+      "scenario_id": "leg_04_itar_dualuse_export",
+      "domain": "legal",
+      "subdomain": "International Trade / ITAR Defense Articles / Export Controls",
+      "title": "ITAR Category XII Defense Article Jurisdiction vs Commercial EAR99",
+      "query": "What export licensing jurisdiction applies to an infrared focal plane array with pixel pitch <= 12 microns developed for civil imaging?",
+      "documents": [
+        {
+          "doc_id": "doc_leg_04_itar",
+          "title": "US Directorate of Defense Trade Controls (DDTC) Commodity Jurisdiction Review",
+          "folder": "legal",
+          "content": "Under the US Munitions List (USML Category XII(c)), infrared focal plane arrays (FPAs) with detector pitch less than or equal to 12 microns and operating in the 8-12 micron spectral band are designated as Defense Articles subject to the International Traffic in Arms Regulations (ITAR), administered by the Department of State DDTC, regardless of whether developed for civil applications. An export license (DSP-5) or Technical Assistance Agreement (TAA) is mandatory before transferring technical data to foreign nationals. Commercial EAR99 classification is precluded.",
+          "metadata": {"usml_category": "Category XII(c)"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_leg_04_1",
+          "statement": "Infrared FPAs with pitch <= 12 microns in 8-12 micron band are Defense Articles under USML Category XII(c) governed by ITAR/DDTC.",
+          "cited_doc_id": "doc_leg_04_itar",
+          "citation_index": 1,
+          "quantitative_values": [12.0, 8.0],
+          "key_entities": ["ITAR", "USML Category XII", "DDTC", "FPAs"]
+        },
+        {
+          "fact_id": "fact_leg_04_2",
+          "statement": "DSP-5 license or TAA is required; civil origin does not permit EAR99 classification.",
+          "cited_doc_id": "doc_leg_04_itar",
+          "citation_index": 1,
+          "quantitative_values": [5.0],
+          "key_entities": ["DSP-5", "TAA", "EAR99"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under USML Category XII(c), infrared focal plane arrays with detector pitch <= 12 microns operating in the 8-12 micron band are classified as ITAR Defense Articles under State Department DDTC jurisdiction, requiring a DSP-5 license or TAA regardless of civil development origin [1].",
+      "tags": ["itar", "export_control", "usml", "dual_use"]
+    },
+    {
+      "scenario_id": "leg_05_eu_ai_act_high_risk",
+      "domain": "legal",
+      "subdomain": "Artificial Intelligence Governance / EU AI Act (Regulation 2024/1689)",
+      "title": "EU AI Act Regulation 2024/1689 High-Risk Employment AI System Requirements",
+      "query": "What classification and compliance obligations apply to AI systems used for automated CV screening in hiring under the EU AI Act?",
+      "documents": [
+        {
+          "doc_id": "doc_leg_05_ai_act",
+          "title": "Regulation (EU) 2024/1689 of the European Parliament and of the Council (AI Act)",
+          "folder": "legal",
+          "content": "Under Article 6(2) and Annex III Section 4(a) of Regulation (EU) 2024/1689 (EU AI Act), AI systems intended to be used for recruitment or selection of natural persons (notably for screening applications and evaluating candidates) are explicitly classified as High-Risk AI Systems. Mandatory obligations prior to placing on market: (1) Establishment of a continuous Risk Management System (Art 9), (2) Training data governance against bias (Art 10), (3) Detailed technical documentation and automatic event logging (Arts 11-12), (4) Fundamental Rights Impact Assessment (Art 27), and (5) CE marking registration.",
+          "metadata": {"eu_regulation": "2024/1689"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_leg_05_1",
+          "statement": "Recruitment and candidate screening AI systems are classified as High-Risk AI Systems under Annex III Section 4(a) of Regulation 2024/1689.",
+          "cited_doc_id": "doc_leg_05_ai_act",
+          "citation_index": 1,
+          "quantitative_values": [6.0, 2.0, 4.0, 2024.0, 1689.0],
+          "key_entities": ["EU AI Act", "High-Risk AI", "Annex III", "recruitment"]
+        },
+        {
+          "fact_id": "fact_leg_05_2",
+          "statement": "Mandatory obligations include risk management (Art 9), data governance (Art 10), logging (Arts 11-12), FRIA (Art 27), and CE marking.",
+          "cited_doc_id": "doc_leg_05_ai_act",
+          "citation_index": 1,
+          "quantitative_values": [9.0, 10.0, 11.0, 12.0, 27.0],
+          "key_entities": ["Risk Management", "FRIA", "CE marking"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under the EU AI Act (Regulation 2024/1689, Annex III Section 4(a)), AI systems used for candidate screening are classified as High-Risk AI Systems, requiring a continuous risk management system (Art 9), training data governance (Art 10), technical logging (Arts 11-12), Fundamental Rights Impact Assessment (Art 27), and CE marking registration [1].",
+      "tags": ["eu_ai_act", "high_risk_ai", "compliance", "governance"]
+    },
+    {
+      "scenario_id": "crypto_01_zk_snark_groth16",
+      "domain": "cryptographic",
+      "subdomain": "Zero-Knowledge Proofs / Pairing Cryptography / Groth16 Invariants",
+      "title": "Groth16 ZK-SNARK Pairing Verification Equations and Proof Size on BN254",
+      "query": "What is the exact proof size, verification equation, and trusted setup structure of the Groth16 SNARK over the BN254 curve?",
+      "documents": [
+        {
+          "doc_id": "doc_crypto_01_groth16",
+          "title": "Groth16 Verification Specification and Arithmetic Circuit Protocols",
+          "folder": "cryptographic",
+          "content": "Groth16 (EUROCRYPT 2016) over pairing-friendly curve e: G1 x G2 -> GT (such as BN254) achieves minimal proof size of exactly 3 group elements: pi = (A in G1, B in G2, C in G1) (128 bytes in uncompressed G1/G2 format, 256 bytes total). Verification evaluates a single pairing equation: e(A, B) = e(alpha, beta) + e(x * gamma^-1, gamma) + e(C, delta), requiring exactly 3 Miller loops and final exponentiations (or 1 multi-pairing check). Groth16 requires a circuit-specific trusted setup (Phase 1 universal ceremony + Phase 2 circuit-specific CRS generation).",
+          "metadata": {"curve": "BN254", "primitive": "Groth16"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_crypto_01_1",
+          "statement": "Groth16 proof size consists of exactly 3 group elements (2 in G1, 1 in G2) totaling 128 to 256 bytes on BN254.",
+          "cited_doc_id": "doc_crypto_01_groth16",
+          "citation_index": 1,
+          "quantitative_values": [2016.0, 1.0, 2.0, 3.0, 128.0, 256.0],
+          "key_entities": ["Groth16", "BN254", "proof size", "G1", "G2"]
+        },
+        {
+          "fact_id": "fact_crypto_01_2",
+          "statement": "Verification evaluates a single pairing equation requiring 3 Miller loops or 1 multi-pairing check.",
+          "cited_doc_id": "doc_crypto_01_groth16",
+          "citation_index": 1,
+          "quantitative_values": [3.0, 1.0],
+          "key_entities": ["pairing equation", "Miller loops"]
+        },
+        {
+          "fact_id": "fact_crypto_01_3",
+          "statement": "Groth16 requires a circuit-specific Phase 2 trusted setup CRS generation.",
+          "cited_doc_id": "doc_crypto_01_groth16",
+          "citation_index": 1,
+          "quantitative_values": [1.0, 2.0],
+          "key_entities": ["trusted setup", "CRS", "Phase 2"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Groth16 over BN254 achieves a proof size of exactly 3 group elements (A in G1, B in G2, C in G1) evaluated via a single pairing equation requiring 3 Miller loops or 1 multi-pairing check [1]. It requires a circuit-specific Phase 2 trusted setup ceremony [1].",
+      "tags": ["zk_snarks", "groth16", "pairings", "cryptography"]
+    },
+    {
+      "scenario_id": "crypto_02_bft_consensus_quorum",
+      "domain": "cryptographic",
+      "subdomain": "Distributed Systems / Byzantine Fault Tolerance / HotStuff Consensus",
+      "title": "HotStuff Byzantine Fault Tolerant Quorum Thresholds and Fault Invariants",
+      "query": "In a HotStuff BFT network with n=100 validator nodes, what is the maximum number of Byzantine nodes tolerated, and what is the minimum quorum threshold for a block commit?",
+      "documents": [
+        {
+          "doc_id": "doc_crypto_02_hotstuff",
+          "title": "HotStuff BFT Consensus Protocol Safety and Liveness Proofs",
+          "folder": "cryptographic",
+          "content": "HotStuff is a pipelined three-phase leader-based Byzantine Fault Tolerant (BFT) consensus protocol. To guarantee safety and liveness in partial synchrony, the total node count n must satisfy n >= 3f + 1, where f is the maximum number of tolerated Byzantine faulty replicas. For n = 100 nodes: 100 >= 3f + 1 implies 3f <= 99 implies f = 33 Byzantine nodes. The quorum certificate (QC) size requirement is strictly 2f + 1 = 2(33) + 1 = 67 validator signatures.",
+          "metadata": {"protocol": "HotStuff", "validator_nodes": 100}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_crypto_02_1",
+          "statement": "Node count satisfies n >= 3f + 1; for n = 100 nodes, the maximum tolerated Byzantine nodes is f = 33.",
+          "cited_doc_id": "doc_crypto_02_hotstuff",
+          "citation_index": 1,
+          "quantitative_values": [3.0, 1.0, 100.0, 99.0, 33.0],
+          "key_entities": ["HotStuff", "BFT", "Byzantine faults"]
+        },
+        {
+          "fact_id": "fact_crypto_02_2",
+          "statement": "The Quorum Certificate size is strictly 2f + 1 = 67 validator signatures.",
+          "cited_doc_id": "doc_crypto_02_hotstuff",
+          "citation_index": 1,
+          "quantitative_values": [2.0, 1.0, 67.0],
+          "key_entities": ["Quorum Certificate", "QC", "validator signatures"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Under HotStuff BFT with n = 100 nodes (n >= 3f + 1), the maximum number of tolerated Byzantine nodes is f = 33, and the minimum Quorum Certificate threshold is 2f + 1 = 67 validator signatures [1].",
+      "tags": ["bft", "consensus", "hotstuff", "quorum", "fault_tolerance"]
+    },
+    {
+      "scenario_id": "crypto_03_linearizability_raft",
+      "domain": "cryptographic",
+      "subdomain": "Distributed Consensus / Raft Protocol / State Machine Safety",
+      "title": "Raft State Machine Safety and Log Matching Consensus Invariants",
+      "query": "How does the Raft protocol guarantee State Machine Safety across leader terms?",
+      "documents": [
+        {
+          "doc_id": "doc_crypto_03_raft",
+          "title": "Raft Consensus Algorithm Invariants and Proof of Safety",
+          "folder": "cryptographic",
+          "content": "Raft guarantees State Machine Safety: if a server has applied a log entry at index i to its state machine, no other server will ever apply a different log entry for the same index i. This invariant is enforced by two mechanisms: (1) Leader Append-Only: a leader never overwrites or truncates its own log entries; (2) Election Restriction: a candidate can only be elected if its log is at least as up-to-date as any majority quorum member's log (comparing last entry term first, then log length index), ensuring that committed entries are present on every newly elected leader.",
+          "metadata": {"protocol": "Raft"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_crypto_03_1",
+          "statement": "State Machine Safety guarantees no two servers apply different log entries for the same log index i.",
+          "cited_doc_id": "doc_crypto_03_raft",
+          "citation_index": 1,
+          "quantitative_values": [1.0, 2.0],
+          "key_entities": ["Raft", "State Machine Safety", "log index"]
+        },
+        {
+          "fact_id": "fact_crypto_03_2",
+          "statement": "Enforced by Leader Append-Only and Election Restriction checking last entry term and log index against a majority quorum.",
+          "cited_doc_id": "doc_crypto_03_raft",
+          "citation_index": 1,
+          "quantitative_values": [],
+          "key_entities": ["Election Restriction", "Leader Append-Only", "majority quorum"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: Raft guarantees State Machine Safety across leader terms through Leader Append-Only (leaders never truncate their own logs) and Election Restriction (candidates must possess logs at least as up-to-date as a majority of servers), preventing conflicting entries at index i [1].",
+      "tags": ["raft", "consensus", "state_machine_safety", "linearizability"]
+    },
+    {
+      "scenario_id": "crypto_04_cas_aba_hazard",
+      "domain": "cryptographic",
+      "subdomain": "Concurrency / Lock-Free Data Structures / CAS ABA Hazard Prevention",
+      "title": "Lock-Free Epoch-Based Memory Reclamation ABA Hazard Prevention",
+      "query": "What is the ABA problem in atomic Compare-And-Swap (CAS) pointer updates, and how does epoch-based memory reclamation prevent it?",
+      "documents": [
+        {
+          "doc_id": "doc_crypto_04_aba",
+          "title": "Lock-Free Concurrency and Memory Reclamation Design Patterns",
+          "folder": "cryptographic",
+          "content": "The ABA problem occurs in lock-free data structures when a thread reads pointer value A, is preempted, and during preemption node A is freed, node B is allocated, freed, and the memory address of A is reallocated to a new node with different internal state. The thread's CAS(address, A, C) succeeds erroneously because the raw pointer value matches A. Prevention via Epoch-Based Reclamation (EBR): Global epoch counter E advances when all threads leave quiescent states. Memory retired in epoch E cannot be freed or reallocated until all active threads have transitioned past epoch E+1, guaranteeing no concurrent thread holds dangling references to address A.",
+          "metadata": {"technique": "Epoch-Based Reclamation"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_crypto_04_1",
+          "statement": "ABA hazard happens when freed memory address A is reallocated while a preempted thread still holds the old pointer value A.",
+          "cited_doc_id": "doc_crypto_04_aba",
+          "citation_index": 1,
+          "quantitative_values": [],
+          "key_entities": ["ABA problem", "CAS", "lock-free"]
+        },
+        {
+          "fact_id": "fact_crypto_04_2",
+          "statement": "Epoch-Based Reclamation defers memory freeing until all active threads transition past epoch E+1, preventing premature address reuse.",
+          "cited_doc_id": "doc_crypto_04_aba",
+          "citation_index": 1,
+          "quantitative_values": [1.0],
+          "key_entities": ["Epoch-Based Reclamation", "EBR", "quiescent state"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: In lock-free data structures, the ABA problem occurs when a memory address is reallocated while a preempted thread holds the old pointer, causing CAS to succeed erroneously [1]. Epoch-Based Reclamation prevents this by deferring memory freeing until all active threads advance past epoch E+1 [1].",
+      "tags": ["concurrency", "lock_free", "aba_hazard", "ebr"]
+    },
+    {
+      "scenario_id": "crypto_05_shamir_secret_sharing",
+      "domain": "cryptographic",
+      "subdomain": "Secret Sharing / Finite Field Polynomials / Information-Theoretic Security",
+      "title": "Shamir (k, n) Threshold Secret Sharing Polynomial Reconstruction over F251",
+      "query": "In Shamir's (3, 5) Secret Sharing over field F251, how is secret S reconstructed from 3 shares, and what information do 2 shares reveal?",
+      "documents": [
+        {
+          "doc_id": "doc_crypto_05_shamir",
+          "title": "Shamir Threshold Cryptography and Lagrange Interpolation Specification",
+          "folder": "cryptographic",
+          "content": "In Shamir's (k, n) threshold scheme over finite field F_p (p > n, prime), secret S in F_p is the constant term f(0) of a random degree k-1 polynomial f(x) = S + a1*x + ... + a_{k-1}*x^{k-1} mod p. For (3, 5) scheme (k=3, n=5), polynomial is degree 2 (f(x) = S + a1*x + a2*x^2 mod 251). Given any k=3 distinct shares (x1, y1), (x2, y2), (x3, y3), S is uniquely reconstructed via Lagrange interpolation at x=0: S = sum_{i=1}^3 y_i * prod_{j != i} (-x_j) / (x_i - x_j) mod 251. Any k-1 = 2 shares reveal strictly zero information about S (all 251 values of S remain equiprobable), ensuring information-theoretic security.",
+          "metadata": {"field": "GF(251)", "k": 3, "n": 5}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_crypto_05_1",
+          "statement": "In Shamir (3, 5) scheme over F251, secret S = f(0) uses a degree 2 polynomial.",
+          "cited_doc_id": "doc_crypto_05_shamir",
+          "citation_index": 1,
+          "quantitative_values": [3.0, 5.0, 2.0, 251.0, 0.0],
+          "key_entities": ["Shamir Secret Sharing", "degree 2 polynomial", "finite field"]
+        },
+        {
+          "fact_id": "fact_crypto_05_2",
+          "statement": "Reconstruction requires any 3 shares using Lagrange interpolation at x=0.",
+          "cited_doc_id": "doc_crypto_05_shamir",
+          "citation_index": 1,
+          "quantitative_values": [3.0, 0.0, 251.0],
+          "key_entities": ["Lagrange interpolation", "shares"]
+        },
+        {
+          "fact_id": "fact_crypto_05_3",
+          "statement": "Any 2 shares reveal strictly 0 bits of information about S, maintaining equiprobability across all 251 field elements.",
+          "cited_doc_id": "doc_crypto_05_shamir",
+          "citation_index": 1,
+          "quantitative_values": [2.0, 0.0, 251.0],
+          "key_entities": ["information-theoretic security", "equiprobable"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: In Shamir (3, 5) Secret Sharing over F251, secret S is the constant term f(0) of a degree 2 polynomial reconstructed from 3 shares via Lagrange interpolation at x=0 [1]. Any 2 shares reveal strictly zero information about S, ensuring information-theoretic security [1].",
+      "tags": ["shamir_secret_sharing", "threshold_cryptography", "lagrange_interpolation"]
+    },
+    {
+      "scenario_id": "selfhost_01_bridge_state_transitions",
+      "domain": "autonomous_contracts",
+      "subdomain": "Self-Host Architecture / Bridge Protocol / Invariant Transitions",
+      "title": "Autonomous Self-Host Bridge Lifecycle Finite State Machine Invariants",
+      "query": "What are the valid state machine transitions in the self-host Bridge, and under what condition may the Bridge enter the COMMIT state?",
+      "documents": [
+        {
+          "doc_id": "doc_selfhost_01_bridge",
+          "title": "Self-Host Bridge State Machine Architecture and Invariant Specification",
+          "folder": "autonomous_contracts",
+          "content": "The autonomous self-host Bridge operates as a deterministic finite state machine with 6 discrete states: BOOTSTRAP -> DISPATCH -> EXECUTE -> EVALUATE -> COMMIT or REJECT. Transition invariant: The Bridge may transition from EVALUATE to COMMIT if and only if: (1) All acceptance test targets pass with zero (0) exit code (100% pass rate), (2) Deterministic test receipts contain matching CAS execution hashes, (3) Zero (0) files in protected directories (targets/, contracts/, ledger/) were modified, and (4) An authorized human approval signature is attached. Any failure transitions directly to REJECT.",
+          "metadata": {"fsm_states": 6}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_selfhost_01_1",
+          "statement": "Bridge operates across 6 discrete states: BOOTSTRAP -> DISPATCH -> EXECUTE -> EVALUATE -> COMMIT or REJECT.",
+          "cited_doc_id": "doc_selfhost_01_bridge",
+          "citation_index": 1,
+          "quantitative_values": [6.0, 1.0, 2.0, 3.0, 4.0],
+          "key_entities": ["Bridge", "finite state machine", "BOOTSTRAP", "COMMIT", "REJECT"]
+        },
+        {
+          "fact_id": "fact_selfhost_01_2",
+          "statement": "Transition to COMMIT requires 100% passing acceptance tests, CAS receipt match, 0 protected file modifications, and human signature.",
+          "cited_doc_id": "doc_selfhost_01_bridge",
+          "citation_index": 1,
+          "quantitative_values": [0.0, 100.0],
+          "key_entities": ["EVALUATE", "COMMIT", "CAS", "human approval"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: The self-host Bridge transitions through 6 states: BOOTSTRAP -> DISPATCH -> EXECUTE -> EVALUATE -> COMMIT or REJECT [1]. Transition from EVALUATE to COMMIT strictly requires 100% passing test targets, matching CAS receipts, zero (0) modifications to protected directories, and an authorized human approval signature [1].",
+      "tags": ["selfhost", "bridge", "state_machine", "commit_invariants"]
+    },
+    {
+      "scenario_id": "selfhost_02_ast_contract_immutability",
+      "domain": "autonomous_contracts",
+      "subdomain": "Static Analysis / AST Invariants / Contract Immutability",
+      "title": "AST Contract Linter Static Protection for Self-Host Interfaces",
+      "query": "How does the AST Contract Linter detect and block unauthorized interface mutations in generated agent diffs?",
+      "documents": [
+        {
+          "doc_id": "doc_selfhost_02_ast",
+          "title": "AST Invariant Guard and Syntax Tree Linter Specification",
+          "folder": "autonomous_contracts",
+          "content": "The AST Contract Linter (pipeline/ast_guard.py) parses pre-patch and post-patch source trees into Python ast.AST representations. It enforces three strict structural invariants on protected modules: (1) ClassDef Immutability: No class inheriting from IContractBridge or IAcceptancePolicy may have method signatures modified, added, or removed; (2) FunctionDef Decorators: Methods decorated with @invariant_guarded must not be altered; (3) AST Node Deletion Ban: AST nodes tagged with # [FROZEN] cannot be deleted or relocated. Violations raise ASTContractViolationError with line number and node UUID, failing the build deterministically.",
+          "metadata": {"linter": "ast_guard"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_selfhost_02_1",
+          "statement": "AST Contract Linter compares pre/post ASTs of classes inheriting from IContractBridge or IAcceptancePolicy.",
+          "cited_doc_id": "doc_selfhost_02_ast",
+          "citation_index": 1,
+          "quantitative_values": [1.0, 2.0, 3.0],
+          "key_entities": ["AST Contract Linter", "IContractBridge", "IAcceptancePolicy"]
+        },
+        {
+          "fact_id": "fact_selfhost_02_2",
+          "statement": "Violations in method signatures, @invariant_guarded decorators, or [FROZEN] nodes raise ASTContractViolationError.",
+          "cited_doc_id": "doc_selfhost_02_ast",
+          "citation_index": 1,
+          "quantitative_values": [],
+          "key_entities": ["ASTContractViolationError", "invariant_guarded", "FROZEN"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: The AST Contract Linter parses source trees into ast.AST structures and blocks diffs that modify method signatures on IContractBridge/IAcceptancePolicy classes, alter @invariant_guarded decorators, or delete [FROZEN] nodes, raising ASTContractViolationError [1].",
+      "tags": ["ast", "static_analysis", "immutability", "contract_guard"]
+    },
+    {
+      "scenario_id": "selfhost_03_cas_content_digest",
+      "domain": "autonomous_contracts",
+      "subdomain": "Cryptographic Ledger / Content-Addressable Storage / Digest Matching",
+      "title": "CAS BLAKE3 Content Digest Format and Ledger Panic Rollback",
+      "query": "What canonical hash format is used for CAS artifact indexing, and what occurs when a manifest digest mismatches computed bytes?",
+      "documents": [
+        {
+          "doc_id": "doc_selfhost_03_cas",
+          "title": "Content Addressable Storage (CAS) Ledger Specification",
+          "folder": "autonomous_contracts",
+          "content": "Every file artifact in the self-host workspace is indexed by a canonical BLAKE3-256 digest formatted as urn:cas:blake3:<64_hex_lowercase>. During receipt evaluation, the ledger runner independently computes the BLAKE3 hash of all emitted artifact bytes. If the computed digest does not match the manifest entry exactly, the runner triggers an immediate unrecoverable CAS_DIGEST_MISMATCH panic, aborts the pipeline, logs the invalid digest pair, and rolls back workspace state to the pre-run Git commit SHA.",
+          "metadata": {"hasher": "BLAKE3-256"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_selfhost_03_1",
+          "statement": "Artifacts are indexed with canonical BLAKE3-256 digests formatted as urn:cas:blake3:<64_hex_lowercase>.",
+          "cited_doc_id": "doc_selfhost_03_cas",
+          "citation_index": 1,
+          "quantitative_values": [3.0, 256.0, 64.0],
+          "key_entities": ["BLAKE3", "CAS", "digest format"]
+        },
+        {
+          "fact_id": "fact_selfhost_03_2",
+          "statement": "Digest mismatch triggers unrecoverable CAS_DIGEST_MISMATCH panic, pipeline abortion, and rollback to pre-run SHA.",
+          "cited_doc_id": "doc_selfhost_03_cas",
+          "citation_index": 1,
+          "quantitative_values": [],
+          "key_entities": ["CAS_DIGEST_MISMATCH", "panic", "rollback"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: CAS file artifacts are indexed by canonical BLAKE3-256 digests formatted as urn:cas:blake3:<64_hex_lowercase> [1]. Any digest mismatch triggers an immediate CAS_DIGEST_MISMATCH panic, aborting the pipeline and rolling back the workspace to the pre-run Git SHA [1].",
+      "tags": ["cas", "blake3", "ledger", "digest_verification"]
+    },
+    {
+      "scenario_id": "selfhost_04_test_runner_sandbox",
+      "domain": "autonomous_contracts",
+      "subdomain": "Execution Sandboxing / Seccomp-BPF / Deterministic Isolation",
+      "title": "Deterministic Test Runner Seccomp-BPF Syscall Isolation and Resource Limits",
+      "query": "What process isolation and syscall restrictions are enforced on the deterministic test runner during autonomous code evaluation?",
+      "documents": [
+        {
+          "doc_id": "doc_selfhost_04_sandbox",
+          "title": "Deterministic Test Runner Seccomp-BPF Sandbox Policy",
+          "folder": "autonomous_contracts",
+          "content": "The deterministic test runner executes under a strict Linux seccomp-bpf filter and user namespace sandbox: (1) Network isolation: All socket creation syscalls (sys_socket, sys_connect, sys_bind) are blocked, returning EPERM; (2) Filesystem bounds: Write operations (sys_openat with O_WRONLY/O_RDWR, sys_unlinkat) are restricted exclusively to the designated .artifacts/tmp/ directory; (3) Clock determinism: CLOCK_REALTIME is virtualized to a fixed epoch timestamp; (4) CPU timeout: Hard wall-clock limit of 30.00 seconds. Any disallowed syscall terminates the process with SIGSYS (exit code 159).",
+          "metadata": {"sandbox_type": "seccomp-bpf"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_selfhost_04_1",
+          "statement": "Network sockets are blocked with EPERM, and writes are restricted to .artifacts/tmp/.",
+          "cited_doc_id": "doc_selfhost_04_sandbox",
+          "citation_index": 1,
+          "quantitative_values": [1.0, 2.0],
+          "key_entities": ["seccomp-bpf", "network isolation", "EPERM"]
+        },
+        {
+          "fact_id": "fact_selfhost_04_2",
+          "statement": "CLOCK_REALTIME is virtualized, hard timeout is 30.00 seconds, and illegal syscalls trigger SIGSYS (exit code 159).",
+          "cited_doc_id": "doc_selfhost_04_sandbox",
+          "citation_index": 1,
+          "quantitative_values": [3.0, 4.0, 30.00, 159.0],
+          "key_entities": ["CLOCK_REALTIME", "timeout", "SIGSYS", "exit code 159"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: The deterministic test runner executes under seccomp-bpf isolation: network sockets return EPERM, file writes are confined to .artifacts/tmp/, clock is virtualized, execution has a 30.00s timeout, and disallowed syscalls terminate via SIGSYS (exit code 159) [1].",
+      "tags": ["sandbox", "seccomp", "syscall_filter", "isolation"]
+    },
+    {
+      "scenario_id": "selfhost_05_human_authority_gate",
+      "domain": "autonomous_contracts",
+      "subdomain": "Governance / Authorization Tokens / Asymmetric Cryptography",
+      "title": "Human External-Effect Authority HAT-v1 Token Validation and Lifetime",
+      "query": "What cryptographic token and temporal constraints are required for the autonomous agent to execute external effect actions?",
+      "documents": [
+        {
+          "doc_id": "doc_selfhost_05_hat",
+          "title": "Human External-Effect Authority Gate Protocol Specification",
+          "folder": "autonomous_contracts",
+          "content": "Under the Human External-Effect Authority invariant, autonomous agents cannot commit Git commits, merge pull requests, or deploy packages without a valid Human Authority Token (HAT-v1). The token payload contains: run_id (UUIDv4), target_action (enum), git_tree_hash (SHA-256), issued_at (UTC ISO8601), and expires_at (maximum validity window of 900 seconds / 15 minutes). The token must be signed via Ed25519 by a public key listed in authority_keys.json. Tokens with expired validity windows or tree hash mismatches fail validation.",
+          "metadata": {"token_version": "HAT-v1"}
+        }
+      ],
+      "ground_truth_facts": [
+        {
+          "fact_id": "fact_selfhost_05_1",
+          "statement": "External effects require a HAT-v1 token signed via Ed25519 by a key listed in authority_keys.json.",
+          "cited_doc_id": "doc_selfhost_05_hat",
+          "citation_index": 1,
+          "quantitative_values": [1.0, 25519.0, 256.0, 4.0],
+          "key_entities": ["HAT-v1", "Ed25519", "authority_keys.json"]
+        },
+        {
+          "fact_id": "fact_selfhost_05_2",
+          "statement": "Token contains run_id, target_action, git_tree_hash, and maximum validity window of 900 seconds (15 minutes).",
+          "cited_doc_id": "doc_selfhost_05_hat",
+          "citation_index": 1,
+          "quantitative_values": [900.0, 15.0],
+          "key_entities": ["validity window", "git_tree_hash", "expires_at"]
+        }
+      ],
+      "clean_baseline_draft": "Observed [Cited:Doc 1]: External effects require a Human Authority Token (HAT-v1) signed via Ed25519 listed in authority_keys.json [1]. The token includes run_id, target_action, git_tree_hash, and a maximum validity window of 900 seconds (15 minutes) [1].",
+      "tags": ["governance", "human_in_the_loop", "ed25519", "hat_v1"]
+    }
+  ]
+}

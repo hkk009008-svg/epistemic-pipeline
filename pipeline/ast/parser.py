@@ -27,7 +27,7 @@ _SUB_PATTERN = re.compile(
 )
 
 
-_DELIMITER_PATTERN = re.compile(r"(?:,\s+(?![0-9])|[;—\n]+|\s+--\s+|(?<=[.!?])\s+)")
+_DELIMITER_PATTERN = re.compile(r"(?:,\s+(?![0-9])|;(?![^\[\]]*\])|[—\n]+|\s+--\s+|(?<=[.!?])\s+)")
 _DETERMINER_PREFIX_RE = re.compile(r"^(?:the|a|an|this|that|these|those|our|their|its|every|each|some|any|no)\b", re.IGNORECASE)
 _PARTICIPIAL_START_RE = re.compile(r"^(having(?:\s+been)?\s+\w+|being\s+\w+)\b", re.IGNORECASE)
 _START_SUBORD_RE = re.compile(

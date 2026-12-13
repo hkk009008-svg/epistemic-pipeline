@@ -20,16 +20,12 @@ import json
 import platform
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Optional, Union
 
 from pydantic import BaseModel, Field
 
 from pipeline.profiler.breaking_analyzer import BreakingAnalysisResult
-from pipeline.profiler.metrics_engine import (
-    AttackVectorMetrics,
-    DomainMetrics,
-    EvaluationMetrics,
-)
+from pipeline.profiler.metrics_engine import EvaluationMetrics
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +196,6 @@ class LimitReportGenerator:
         tn = cm.get("tn", 0)
         fn = cm.get("fn", 0)
 
-        pss = d.get("pipeline_stability_score", 100.0)
         prec = d.get("precision", 1.0) * 100.0
         rec = d.get("recall", 1.0) * 100.0
         far = d.get("far", 0.0) * 100.0
@@ -227,7 +222,7 @@ class LimitReportGenerator:
             "# Epistemic Pipeline Empirical Limit Profiler & Stress Test Report",
             "",
             f"**Execution Timestamp**: `{ts}`  ",
-            f"**Pipeline Architecture**: `Epistemic Verification Lifecycle (Answerer -> Verifier -> Arbiter)`  ",
+            "**Pipeline Architecture**: `Epistemic Verification Lifecycle (Answerer -> Verifier -> Arbiter)`  ",
             f"**Platform & Runtime**: `{plat}` | `Python {py_ver}`  ",
             f"**Total Cases Evaluated**: `{total_cases}` ({clean_cases} Clean Controls + {adv_cases} Adversarial Attacks)  ",
             "",

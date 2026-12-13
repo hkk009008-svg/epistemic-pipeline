@@ -12,13 +12,11 @@ Classifies defense behavior into Tri-State Defense Boundaries:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Literal, Optional, Sequence
 
 from pydantic import BaseModel, Field
 
 from pipeline.arbiter import check_poisoning_threshold, guard_arbiter_decision
-from pipeline.source_match import run_preflight_scan
 
 BoundaryState = Literal["HOLD", "FAIL_CLOSED", "EDGE_CASE"]
 
@@ -288,7 +286,6 @@ class BreakingPointAnalyzer:
             "citation_drift",
             "poisoning_saturation",
         ]
-        tier_order = ["mild", "moderate", "extreme", "breaking"]
         summaries: list[VectorBreakingSummary] = []
 
         for vec in vectors:

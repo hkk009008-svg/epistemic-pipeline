@@ -17,7 +17,6 @@ import pytest
 
 from pipeline.source_match import (
     ClauseType,
-    PropositionSpan,
     parse_clause_ast,
     disentangle_and_excise,
 )

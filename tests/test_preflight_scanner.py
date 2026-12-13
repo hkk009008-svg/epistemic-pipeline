@@ -11,20 +11,17 @@ Validates:
 from __future__ import annotations
 
 import time
-import unicodedata
 from unittest import mock
 
 import pytest
 
-from pipeline.models import ClaimEntry, SearchSource
+from pipeline.models import SearchSource
 from pipeline.pipeline_state import PipelineState
 from pipeline.source_match import (
-    _INJECTION_PATTERN,
     normalize_preflight_text,
     normalize_text_for_scan,
     run_preflight_scan,
     scan_prompt_injection,
-    verify_citation_grounding,
 )
 from pipeline.stages import _verify_text, stage_verify
 

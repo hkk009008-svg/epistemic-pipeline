@@ -44,8 +44,16 @@ from pipeline.source_match import (
 )
 
 execute_preflight_scan = run_preflight_scan
-get_parse_clause_ast_fn = lambda: parse_clause_ast
-get_disentangle_and_excise_fn = lambda: disentangle_and_excise
+
+
+def get_parse_clause_ast_fn():
+    return parse_clause_ast
+
+
+def get_disentangle_and_excise_fn():
+    return disentangle_and_excise
+
+
 resolve_git_dir_fn = resolve_git_dir
 
 

@@ -165,7 +165,9 @@ async def _verify_text(state: PipelineState, text_to_verify: str) -> dict:
         findings = filter_findings_with_sources(findings, search_sources, src_kw, nli_claims=nli_claims)
         citation_findings = verify_citation_grounding(text_to_verify, search_sources, src_kw, src_nums)
         if citation_findings:
-            findings.extend(citation_findings)
+            for cf in citation_findings:
+                if cf not in findings:
+                    findings.append(cf)
         viol = [f["type"] for f in findings]
         verdict = recompute_verdict(findings, tier=tier)
 
@@ -733,7 +735,9 @@ async def stage_verify(state: PipelineState) -> dict:
         findings = filter_findings_with_sources(findings, search_sources, src_kw, nli_claims=atomic_claims or None)
         citation_findings = verify_citation_grounding(state.get("sanitized_output", ""), search_sources, src_kw, src_nums)
         if citation_findings:
-            findings.extend(citation_findings)
+            for cf in citation_findings:
+                if cf not in findings:
+                    findings.append(cf)
         violations = [f["type"] for f in findings]
         gpt2_verdict = recompute_verdict(findings, tier=tier)
 
@@ -766,6 +770,7 @@ async def stage_verify(state: PipelineState) -> dict:
             if new_sources:
                 search_sources = search_sources + new_sources
                 src_kw_sets = build_source_keyword_sets(search_sources)
+                src_num_sets = build_source_number_sets(search_sources)
                 claim_table = recategorize_with_sources(claim_table, search_sources, src_kw_sets, nli_claims=atomic_claims or None)
                 findings = filter_findings_with_sources(findings, search_sources, src_kw_sets, nli_claims=atomic_claims or None)
                 violations = [f["type"] for f in findings]
@@ -773,6 +778,7 @@ async def stage_verify(state: PipelineState) -> dict:
                 # Update search state
                 state["search_sources"] = search_sources
                 state["src_kw_sets"] = src_kw_sets
+                state["src_num_sets"] = src_num_sets
                 state["search_kwargs"]["search_sources"] = search_sources
             _emit_stage_complete(emit, "claim_retrieval", data={
                 "new_sources": len(new_sources) if new_sources else 0,
@@ -793,6 +799,7 @@ async def stage_verify(state: PipelineState) -> dict:
         "decomp_kwargs": state["decomp_kwargs"],
         "search_sources": search_sources,
         "src_kw_sets": state.get("src_kw_sets"),
+        "src_num_sets": state.get("src_num_sets"),
         "search_kwargs": state.get("search_kwargs", {}),
     }
 

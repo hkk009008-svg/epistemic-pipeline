@@ -434,17 +434,28 @@ def chunk_text(content: str, max_words: int = 180, overlap_words: int = 30) -> l
     return chunks
 
 
+def _normalize_resolved_path(path: Path) -> Path:
+    """Strip Windows extended-length path prefixes (\\\\?\\) for consistent subpath checks."""
+    text = str(path)
+    if os.name == "nt":
+        if text.startswith("\\\\?\\UNC\\"):
+            return Path("\\\\" + text[8:])
+        if text.startswith("\\\\?\\"):
+            return Path(text[4:])
+    return path
+
+
 class KnowledgeStore:
     """Single authenticated corpus backed by immutable source versions + FTS5."""
 
     def __init__(self, root: str | Path):
-        self.root = Path(root).expanduser().resolve()
+        self.root = _normalize_resolved_path(Path(root).expanduser().resolve(strict=False))
         self.sources_dir = self.root / "sources"
         self.internal_dir = self.root / ".rag"
         self.index_path = self.internal_dir / "index.sqlite3"
 
     def _safe_child(self, parent: Path, *parts: str) -> Path:
-        candidate = parent.joinpath(*parts).resolve(strict=False)
+        candidate = _normalize_resolved_path(parent.joinpath(*parts).resolve(strict=False))
         try:
             candidate.relative_to(self.root)
         except ValueError as exc:
@@ -768,7 +779,13 @@ class KnowledgeStore:
                     suffix=".tmp",
                 )
                 temporary_path = Path(temporary_name)
-                os.fchmod(fd, 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
+                else:
+                    try:
+                        os.chmod(temporary_path, 0o600)
+                    except OSError:
+                        pass
                 with os.fdopen(fd, "wb") as handle:
                     handle.write(source_bytes)
                     handle.flush()
@@ -785,12 +802,30 @@ class KnowledgeStore:
                             os.replace(temporary_path, version_path)
                         except FileExistsError:
                             pass
+                        except PermissionError:
+                            # On Windows, concurrent os.replace or read on the identical
+                            # content-addressed SHA-256 blob raises WinError 5.
+                            if not version_path.exists():
+                                raise
                     else:
                         raise
             finally:
                 if temporary_path is not None:
-                    temporary_path.unlink(missing_ok=True)
-        if _sha256_bytes(version_path.read_bytes()) != source_sha:
+                    try:
+                        temporary_path.unlink(missing_ok=True)
+                    except PermissionError:
+                        pass
+        version_bytes: bytes | None = None
+        for read_attempt in range(5):
+            try:
+                version_bytes = version_path.read_bytes()
+                break
+            except PermissionError:
+                if read_attempt == 4:
+                    raise
+                import time as _time
+                _time.sleep(0.005)
+        if version_bytes is None or _sha256_bytes(version_bytes) != source_sha:
             raise KnowledgeStoreError("content-addressed source file has been modified")
 
         now = datetime.now(timezone.utc).isoformat()

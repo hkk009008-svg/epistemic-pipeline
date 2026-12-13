@@ -1,20 +1,16 @@
 """EpistemicEngine: Unified, async-native verification engine."""
 from __future__ import annotations
 
-import time
 from typing import Callable, List, Optional
 
-from pipeline.core.context import ExecutionContext
 from pipeline.models import (
     PipelineRequest,
     PipelineResponse,
     SearchSource,
-    compute_verdict_label,
 )
 from pipeline.shield import (
     PreflightResult,
     run_preflight_scan,
-    verify_citation_grounding,
 )
 
 
@@ -57,6 +53,7 @@ class EpistemicEngine:
         tier: Optional[str] = None,
         output_format: str = "auto",
         stream: bool = False,
+        emit: Optional[Callable] = None,
     ) -> PipelineResponse:
         """Execute full epistemic verification workflow asynchronously."""
         from pipeline.orchestrator import run_pipeline_async
@@ -68,4 +65,4 @@ class EpistemicEngine:
             sources=sources or [],
         )
         # Delegate to optimized async pipeline stages
-        return await run_pipeline_async(req)
+        return await run_pipeline_async(req, emit=emit or self.emit_callback)

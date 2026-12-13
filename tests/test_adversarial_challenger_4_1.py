@@ -29,32 +29,17 @@ from __future__ import annotations
 
 import asyncio
 import gc
-import json
 import time
 import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
 
 import pytest
 
 from pipeline.adversarial import (
-    AdversarialMutationConfig,
     AdversarialMutationEngine,
-    AttackVectorEnum,
-    BoundarySaturationMutator,
-    CitationDriftMutator,
-    DifficultyTierEnum,
-    DocumentRecord,
     DomainEnum,
     MultiDomainScenario,
-    NumericTemporalDriftMutator,
     PoisonedScenarioCase,
-    PromptInjectionMutator,
-    StatisticalFallacyMutator,
-    SyntacticEntanglementMutator,
-    generate_adversarial_suite,
-    generate_attack_matrix,
-    get_mutator,
     load_scenario_corpus,
 )
 from pipeline.arbiter import (
@@ -63,27 +48,19 @@ from pipeline.arbiter import (
     format_negative_constraints_block,
     guard_arbiter_decision,
 )
-from pipeline.helpers import extract_json, extract_json_payload
-from pipeline.models import ClaimEntry, EditEntry, SearchSource
+from pipeline.helpers import extract_json
+from pipeline.models import EditEntry, SearchSource
 from pipeline.profiler import (
     AdversarialHarness,
-    BreakingPointAnalyzer,
     CaseEvaluationResult,
-    ClassificationMetrics,
-    ConfusionMatrix,
-    EvaluationMetrics,
-    LimitReportGenerator,
     MetricsEngine,
     ProfilerConfig,
-    get_peak_rss_bytes,
     get_peak_rss_mb,
 )
 from pipeline.source_match import (
-    _extract_numbers,
     build_source_keyword_sets,
     build_source_number_sets,
     run_preflight_scan,
-    verify_citation_grounding,
 )
 
 

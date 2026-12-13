@@ -34,13 +34,9 @@ from pipeline.models import SearchSource
 from pipeline.sanitizer import (
     _BANNED_EVIDENCE_RE,
     _replace_bare_percents,
-    clean_grammar_and_punctuation,
     sanitize_output,
 )
 from pipeline.source_match import (
-    ClauseType,
-    _extract_numbers,
-    _is_unbracketed_quantitative,
     disentangle_and_excise,
     parse_clause_ast,
     run_preflight_scan,

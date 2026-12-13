@@ -1,44 +1,43 @@
 # Epistemic Verification Pipeline
 
-A 3-stage LLM verification pipeline that checks factual accuracy and epistemic integrity of AI-generated content. Uses a **Generator → Verifier → Arbiter** architecture with the Audit v7 epistemic framework to catch hallucinations, fabricated statistics, unsupported causal claims, and prescriptive creep before they reach users.
+A 3-stage LLM verification pipeline and deterministic grounding shield that checks factual accuracy and epistemic integrity of AI-generated content. Uses a **Generator → Verifier → Arbiter** architecture with the **Audit v7** epistemic framework, a sub-millisecond **Pre-Flight Shield** (`pipeline.shield`), and **Syntactic Clause AST Disentanglement** (`pipeline.ast`) to catch hallucinations, fabricated statistics, polarity contradictions, prompt injections, unsupported causal claims, and prescriptive creep before they reach users.
 
-For private user-owned knowledge, the repository also includes an isolated
-**folder-grounded RAG lane**: deterministic SQLite FTS5 retrieval creates one
-immutable evidence packet, two models propose and verify atomic cited claims, a
-third model may only select verified claim IDs, and Python renders the final
-answer. See [docs/grounded-folder-rag.md](docs/grounded-folder-rag.md).
+For private user-owned knowledge, the repository also includes an isolated **folder-grounded RAG lane**: deterministic SQLite FTS5 retrieval creates one immutable evidence packet, two models propose and blindly verify atomic cited claims, a third model may only select verified claim IDs, Python renders the final cited answer, and an append-only metadata receipt is persisted before release. See [docs/grounded-folder-rag.md](docs/grounded-folder-rag.md).
 
-For a structured walkthrough of what the service is, why it exists, how the async stage chain runs, and who it is for (including a first-person “as the program” view), see [docs/epistemic-pipeline-analysis.md](docs/epistemic-pipeline-analysis.md).
+For a structured walkthrough of what the service is, why it exists, how the V5 async stage chain runs, and who it is for, see [docs/epistemic-pipeline-analysis.md](docs/epistemic-pipeline-analysis.md).
 
 ## The Problem
 
-Large language models hallucinate. They fabricate statistics, state causal claims as fact, give prescriptive advice as if it were established truth, and present future speculation as current reality. Standard guardrails (content filters, RLHF) don't catch these epistemic failures because they aren't designed to.
+Large language models hallucinate. They fabricate statistics, invert source polarity, state causal claims as fact, give prescriptive advice as established truth, and present post-cutoff speculation as current reality. Standard content filters don't catch these epistemic failure modes.
 
-This pipeline adds a **verification layer** between the LLM and the user:
+This pipeline inserts a deterministic + multi-model **verification layer** between generation and the user:
 
-```
+```text
 User Question
-  → GPT-1 (Generator)     — produces an answer
-  → GPT-2 (Verifier)      — checks every claim against 7 tripwire violation types
-  → GPT-3 (Arbiter)       — rewrites or blocks if violations are found
-  → Verified Response      — with confidence score and evidence breakdown
+  → Pre-Flight Shield (<0.1ms) — prompt-injection, Base64, homoglyph & bounds scan
+  → Deterministic Routing      — flag extraction + optional Tavily web search
+  → GPT-1 (Generator)          — drafts response under Audit v7 + evidence context
+  → Sanitizer & AST Shield     — strips bare stats, checks clause-level citation/numeric/polarity grounding
+  → GPT-2 (Blind Verifier)     — audits every claim against T1–T7 tripwires (structured JSON)
+  → GPT-3 (Guarded Arbiter)    — blocks (>33% contamination), excises/rewrites, or reframes as Unknown
+  → Verified Response          — with calibrated confidence breakdown, claim table & citations
 ```
 
 ## What It Catches
 
 | Code | Violation | Example |
 |------|-----------|---------|
-| T1 | Fabricated statistic / citation | "73% of startups fail" (no source) |
-| T2 | Typicality without evidence | "Startups usually fail because..." |
-| T3 | Causal claim as fact | "X causes Y" without evidence |
-| T4 | Ranking without discriminators | "Country A is best" without criteria |
-| T5 | Prescriptive creep | "You should do X" framed as fact |
-| T6 | Reassurance framing | "Great question — you're already ahead" |
-| T7 | Unverified current fact | Stating future laws/prices as known |
+| `T1` | Fabricated evidence / statistic / citation | `"73% of startups fail"` (unbacked or contradicted source) |
+| `T2` | Typicality without evidence | `"Startups usually fail because..."` |
+| `T3` | Causal claim or uncited metric stated as fact | `"X causes Y"` without controlled evidence |
+| `T4` | Ranking without discriminators | `"Country A is best"` without explicit criteria |
+| `T5` | Prescriptive creep | `"You should do X"` framed as objective fact |
+| `T6` | Reassurance framing | `"Great question — you're already ahead"` |
+| `T7` | Unverified current fact | Stating time-sensitive laws/prices without live sources |
 
 ## Quick Start
 
-### 1. Python Library Usage (Zero Overhead)
+### 1. Python SDK Usage
 
 ```python
 import asyncio
@@ -46,12 +45,12 @@ from pipeline import EpistemicPipeline, SearchSource
 
 async def main():
     pipeline = EpistemicPipeline(tier="strict")
-    
-    # Fast Deterministic Shield (<0.05ms, $0 LLM cost)
+
+    # 1. Sub-millisecond Deterministic Pre-Flight Shield ($0 LLM cost)
     sources = [
         SearchSource(
             title="FDA Clinical Trial",
-            url="https://fda.gov",
+            url="https://www.fda.gov/example",
             snippet="Drug X demonstrated 45% reduction in symptoms without adverse events.",
         )
     ]
@@ -61,7 +60,7 @@ async def main():
     )
     print("Shield status:", "PASS" if not report.has_hard_preflight else "FAIL")
 
-    # Full Generation & Epistemic Verification
+    # 2. Full Generation & 3-Stage Epistemic Verification
     result = await pipeline.run(
         prompt="What is the clinical efficacy of Drug X?",
         sources=sources,
@@ -74,21 +73,21 @@ asyncio.run(main())
 ### 2. Microservice API Usage
 
 ```bash
-# Install
+# Install dependencies
 pip install -r requirements.txt
 
-# Configure
+# Configure environment
 cp .env.example .env
-# Edit .env — set OPENAI_API_KEY or GEMINI_API_KEY
+# Edit .env — set OPENAI_API_KEY (and optional TAVILY_API_KEY / ANTHROPIC_API_KEY)
 
-# Run
+# Start FastAPI server
 uvicorn app:app --host 0.0.0.0 --port 8000
 
-# Test
+# Run full deterministic test suite (2,794 tests)
 python -m pytest tests/ -v
 ```
 
-Then open http://localhost:8000 for the web UI, or call the API directly:
+Open `http://localhost:8000` for the embedded web UI, or call the API directly:
 
 ```bash
 curl -X POST http://localhost:8000/api/pipeline \
@@ -96,11 +95,11 @@ curl -X POST http://localhost:8000/api/pipeline \
   -d '{"prompt": "What percentage of startups fail in the first 5 years?"}'
 ```
 
-## API
+## API Reference
 
 ### `POST /api/pipeline`
 
-Main verification endpoint. Accepts a prompt, runs it through the 3-stage pipeline, returns a verified response with confidence scoring.
+Runs a prompt through the async V5 verification pipeline and returns a `PipelineResponse` (or real-time NDJSON stage events when `"stream": true`).
 
 **Request:**
 ```json
@@ -112,134 +111,106 @@ Main verification endpoint. Accepts a prompt, runs it through the 3-stage pipeli
 }
 ```
 
-**Response:**
-```json
-{
-  "final_verdict": "PASS",
-  "final_result": "Staking income is generally treated as taxable income by the IRS...",
-  "verdict_label": "Verified with evidence",
-  "confidence": {
-    "observed_pct": 60.0,
-    "inference_pct": 30.0,
-    "hypothesis_pct": 10.0,
-    "unsupported_pct": 0.0,
-    "confidence_label": "Medium",
-    "confidence_reasoning": ["Claims grounded in IRS guidance..."]
-  },
-  "claim_table": [
-    {"claim": "Staking rewards are taxable", "category": "Observed", "justification": "IRS Rev. Rul. 2023-14"}
-  ],
-  "violations": [],
-  "gpt2_verdict": "PASS",
-  "search_performed": true,
-  "search_sources": [
-    {"title": "IRS Guidance on Staking", "url": "https://...", "snippet": "..."}
-  ]
-}
-```
+**Streaming mode** (`"stream": true`): Returns `application/x-ndjson` with real-time stage events (`stage_start`, `stage_complete`, and final `result` or redacted `error`).
 
-**Streaming mode** (`stream: true`): Returns NDJSON with real-time stage events:
-```
-{"type": "stage_start", "stage": "gpt1", "elapsed": 0.0}
-{"type": "stage_complete", "stage": "gpt1", "elapsed": 2.3}
-{"type": "stage_start", "stage": "gpt2", "elapsed": 2.3}
-...
-{"type": "result", "data": { ... full response ... }}
-```
+### Complete Endpoint Summary
 
-### Other Endpoints
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/` | Public | Embedded web chat UI |
+| `GET` | `/health` | Public | Health check (`status`, `key_set`, `nli_available`, `nli_mode`) |
+| `GET` | `/api/nli/status` | Public | NLI mode and entailment/contradiction thresholds |
+| `GET` | `/api/rate-limit` | Public | Caller IP sliding-window rate-limit quota |
+| `POST` | `/api/pipeline` | Public (rate-limited) | Main async V5 verification pipeline (JSON or NDJSON) |
+| `POST` | `/api/stress` | Public (rate-limited) | 100-prompt streaming NDJSON stress harness & PSS scorer |
+| `POST` | `/api/openai/config` | Admin | Set runtime OpenAI API key and default model |
+| `GET` | `/api/openai/config` | Public | Get OpenAI config status (API key redacted) |
+| `POST` | `/api/tavily/config` | Admin | Set runtime Tavily web search API key |
+| `GET` | `/api/tavily/config` | Public | Get Tavily config status (API key redacted) |
+| `POST` | `/api/tavily/toggle` | Admin | Enable or disable Tavily web search |
+| `POST` | `/api/stage/config` | Admin | Configure per-stage provider (`openai`, `anthropic`, `openrouter`, `ollama`), model, key, and `base_url` |
+| `GET` | `/api/stage/config/{stage}` | Public | Get config for `gpt1`, `gpt2`, or `gpt3` (key redacted) |
+| `GET` | `/api/metrics` | Public | Aggregate pipeline metrics |
+| `POST` | `/api/feedback` | Public | Submit accuracy feedback (`accurate`, `inaccurate`, `partially_accurate`) |
+| `GET` | `/api/feedback/summary` | Public | Aggregate feedback statistics |
+| `POST` | `/api/grounded/documents/{document_id}` | `KNOWLEDGE_API_TOKEN` | Upsert content-addressed UTF-8 document with compare-and-swap head check |
+| `GET` | `/api/grounded/documents` | `KNOWLEDGE_API_TOKEN` | List active grounded documents (optional `?folder=` filter) |
+| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a local folder into the grounded corpus |
+| `POST` | `/api/grounded/query` | `KNOWLEDGE_API_TOKEN` | Run fail-closed 3-role folder-grounded RAG verification |
+| `GET` | `/api/grounded/receipts/{run_id}` | `KNOWLEDGE_API_TOKEN` | Retrieve append-only metadata-only `grounded-run-receipt-v1` audit receipt |
+| `POST` | `/v2/pipeline` | Public (rate-limited) | V2 compatibility pipeline endpoint |
+| `POST` | `/v2/admin/config` | Admin | V2 per-stage admin configuration |
+| `GET` | `/v2/public/capabilities` | Public | Discover supported providers, stages, tiers, NLI, and search flags |
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/` | Web chat UI |
-| `GET` | `/health` | Health check |
-| `POST` | `/api/stress` | Stress test (streaming NDJSON) |
-| `POST` | `/api/openai/config` | Set OpenAI key/model (admin) |
-| `POST` | `/api/tavily/config` | Set Tavily key (admin) |
-| `POST` | `/api/stage/config` | Per-stage model config (admin) |
-| `GET` | `/api/metrics` | Aggregate pipeline metrics |
-| `POST` | `/api/feedback` | Submit accuracy feedback |
-| `POST` | `/api/grounded/documents/{document_id}` | Version and index a private UTF-8 document |
-| `POST` | `/api/grounded/query` | Run the fail-closed folder-grounded pipeline |
-
-Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set.
-If grounded mode is enabled without a separate `ADMIN_TOKEN`, its knowledge
-token also protects these shared model-configuration endpoints.
-Grounded endpoints always require `Authorization: Bearer <KNOWLEDGE_API_TOKEN>`
-and remain disabled when that token is unset.
+Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set. When `KNOWLEDGE_API_TOKEN` is set without a separate `ADMIN_TOKEN`, `KNOWLEDGE_API_TOKEN` also protects the admin model-configuration endpoints. Grounded endpoints fail closed (`503`) whenever `KNOWLEDGE_API_TOKEN` is unset.
 
 ## Verification Tiers
 
-| Tier | Description |
-|------|-------------|
-| **strict** | Full Audit v7 — all tripwire checks, arbiter rewrite loops, maximum scrutiny |
-| **standard** | Balanced — core fact-checking, relaxed on stylistic violations |
-| **light** | Fast fact-check only — catches fabrications, skips prescriptive/ranking checks |
+| Tier | Default Format | Description |
+|------|----------------|-------------|
+| `strict` | `structured` | Full Audit v7 — all T1–T7 tripwires, pre-flight shield, guarded arbiter, rewrite loops |
+| `standard` | `annotated` | Balanced — core fact-checking and inline epistemic tags, relaxed on stylistic soft findings |
+| `light` | `concise` | Fast fact-check — blocks fabrications (`T1`, `T7`), skips prescriptive/ranking soft checks |
 
 ## Architecture
 
-```
+```text
+app.py                         # FastAPI application, CORS/HSTS/security headers, lifespan hooks
+config.py                      # Thread-safe env & runtime stage configuration
+api/
+  routes.py                    # All 24 HTTP/NDJSON routes, SSRF allowlist, auth guards
+  rate_limit.py                # Per-IP sliding-window rate limiter
+  ui.py                        # Embedded single-page web UI (progressive disclosure, streaming stepper)
 pipeline/
-  orchestrator.py     # Core pipeline flow with stage event emission
-  prompts.py          # Audit v7 system prompts and flag-aware augmentation
-  sanitizer.py        # Deterministic routing (flags) and citation-aware output cleaning
-  verifier.py         # GPT-2 JSON parsing, verdict computation, reasoning trace
-  arbiter.py          # GPT-3 decision parsing, edit application
-  convergence.py      # Rewrite loop convergence/oscillation detection
-  decomposer.py       # Atomic claim decomposition (pre-verification)
-  nli.py              # Optional NLI verification (DeBERTa-v3 or remote)
-  search.py           # Tavily web search integration
-  knowledge_store.py  # Versioned local sources + deterministic SQLite FTS5 retrieval
-  grounded_rag.py     # Immutable-packet three-role grounded pipeline
-  helpers.py          # LLM client management, JSON extraction, error types
+  client.py                    # EpistemicPipeline Python SDK
+  core/                        # EpistemicEngine & typed ExecutionContext
+  providers/                   # LLMProvider protocol, OpenAIProvider, GeminiProvider (optional google-genai)
+  shield/                      # Normalization, prompt-injection/Base64, polarity, numeric, citation & preflight scanners
+  ast/                         # ClauseType/PropositionSpan AST parser & surgical clause disentangler
+  stages.py                    # V5 async stage chain (stage_init .. stage_rewrite_loop)
+  orchestrator.py              # run_pipeline_async(), run_pipeline(), confidence scoring
+  prompts.py                   # Audit v7 system prompts, GPT2_TRIPWIRE_REFERENCE, flag augmentation
+  sanitizer.py                 # Deterministic prompt routing & citation-aware output sanitization
+  verifier.py                  # GPT-2 structured/JSON parsing & verdict computation
+  arbiter.py                   # GPT-3 parsing, AST/target edit application, 33% poisoning guard
+  convergence.py               # Rewrite loop delta, oscillation & regression detection
+  decomposer.py                # Atomic claim decomposition & checkworthiness scoring
+  nli.py                       # Optional DeBERTa-v3 / remote NLI entailment layer
+  search.py                    # Tavily web search, authority scoring & claim-conditional retrieval
+  meta_verify.py               # High-stakes PASS/FAIL cross-verification
+  best_of_n.py                 # Optional Best-of-N candidate generation & epistemic ranking
+  event_lock.py                # Cross-platform 4-tier WorktreeEventLock (POSIX fcntl / Win32 LockFileEx)
+  knowledge_store.py           # Content-addressed corpus + SQLite FTS5 BM25 evidence packets
+  grounded_rag.py              # Fail-closed 3-role grounded RAG pipeline & run receipts
+  grounded_evaluation.py       # Hash-bound Measured Grounded-RAG Baseline v1 harness
+  agy_evaluation_provider.py   # Offline-validated subprocess worker boundary for AGY SDK evaluation
+  adversarial/                 # 5-domain scenario models & 6-vector x 4-tier adversarial mutators
+  profiler/                    # Confusion/latency/RSS metrics engine, breaking analyzer & report generator
+benchmarks/                    # Live LLM benchmark (run_benchmark.py) & offline limit profiler (run_profiler.py)
+scripts/                       # Offline grounded-RAG evaluation CLIs (evaluate_grounded_rag.py, measure_grounded_rag.py)
+tests/                         # 67 deterministic pytest modules (2,794 tests across unit, adversarial & E2E tiers)
 ```
 
-### Key Design Decisions
-
-- **Split GPT-2 prompt**: Core instructions in system prompt, detailed tripwire reference injected at start of user content (avoids lost-in-middle attention degradation).
-- **Citation-aware sanitizer**: Statistics with nearby citations are preserved; bare stats without sources are flagged.
-- **Convergence detection**: Rewrite loops track finding deltas — stops on convergence, oscillation, or regression (max 3 loops).
-- **Deterministic routing**: All flag extraction and sanitization is regex-based. No randomness in the verification logic.
-- **SSRF protection**: Stage `base_url` values are validated against an allowlist.
-
-## Benchmarking
-
-Run the built-in benchmark harness to evaluate pipeline accuracy:
+## Benchmarking & Empirical Profiling
 
 ```bash
-# Run full benchmark (requires OPENAI_API_KEY)
+# 1. Offline Empirical Limit Profiler (675 cases across 5 domains, $0 LLM cost)
+python benchmarks/run_profiler.py
+
+# 2. Offline Grounded-RAG Evaluation Contract Self-Test ($0 LLM cost)
+python scripts/evaluate_grounded_rag.py
+
+# 3. Live 100-Prompt Factuality Benchmark (10 categories, requires OPENAI_API_KEY)
 python benchmarks/run_benchmark.py
-
-# Run specific category
-python benchmarks/run_benchmark.py --category statistical_percentage_trap
-
-# Compare with baseline (no pipeline)
-python benchmarks/run_benchmark.py --baseline
-
-# Output results to file
-python benchmarks/run_benchmark.py --output results.json
+python benchmarks/run_benchmark.py --category statistical_percentage_trap --baseline
 ```
 
-See [`benchmarks/README.md`](benchmarks/README.md) for methodology, metrics, and interpretation.
-
-## Stress Testing
-
-The built-in stress test runs 100 prompts across 9 categories and computes a **Pipeline Stability Score (PSS)**:
-
-```bash
-curl -X POST http://localhost:8000/api/stress \
-  -H "Content-Type: application/json" \
-  -d '{"tier": "strict"}' \
-  --no-buffer
-```
-
-PSS metrics: Hallucination Leakage Rate (HLR), False Positive FAIL rate (FPF), Mundane Correct Pass rate (MCP), Rewrite Loop Stress (RLS), Enforcement Overreach Index (EOI).
+See [benchmarks/README.md](benchmarks/README.md) and [benchmarks/reports/LIMIT_REPORT.md](benchmarks/reports/LIMIT_REPORT.md) for methodology and metrics.
 
 ## Deployment
 
-### Railway (recommended)
+### Railway
 ```bash
-# Configure railway.toml (included), set env vars, deploy
 railway up
 ```
 
@@ -253,33 +224,39 @@ docker run -p 8000:8000 --env-file .env epistemic-pipeline
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENAI_API_KEY` | Yes | — | OpenAI API key |
-| `OPENAI_MODEL` | No | `gpt-4o-mini` | Model identifier |
-| `TAVILY_API_KEY` | No | — | Tavily web search key |
-| `ADMIN_TOKEN` | No | — | Protects config endpoints |
-| `ALLOWED_ORIGINS` | No | — | CORS allowed origins |
-| `FORCE_HTTPS` | No | `false` | Enable HSTS header |
+| `OPENAI_API_KEY` | Yes (for OpenAI stages) | — | OpenAI API key (`sk-...`) |
+| `OPENAI_MODEL` | No | `gpt-4o-mini` | Default model identifier |
+| `ANTHROPIC_API_KEY` | No | — | Anthropic API key (when configuring Claude on a stage) |
+| `TAVILY_API_KEY` | No | — | Tavily web search API key (`tvly-...`) |
+| `ADMIN_TOKEN` | No | — | Bearer token protecting runtime config endpoints |
+| `KNOWLEDGE_ROOT` | No | `knowledge_data` | Private storage root for folder-grounded RAG |
+| `KNOWLEDGE_API_TOKEN` | Grounded mode | — | Bearer token enabling & protecting `/api/grounded/*` |
+| `PORT` | No | `8000` | HTTP server port |
+| `RATE_LIMIT_PER_MINUTE` | No | `20` | Per-IP sliding-window requests per minute |
+| `PIPELINE_TIMEOUT` | No | `120` | Per-request pipeline timeout in seconds |
+| `BEST_OF_N` | No | `1` | Candidate sampling count (`1` = disabled, `2+` = enabled) |
+| `NLI_SERVICE_URL` | No | — | Optional remote NLI microservice endpoint |
+| `ALLOWED_ORIGINS` | No | — | Comma-separated CORS allowed origins |
+| `ALLOWED_BASE_URLS` | No | — | Extra allowed hostnames/URLs for custom stage `base_url` |
+| `FORCE_HTTPS` | No | `false` | Enable `Strict-Transport-Security` header |
+| `ALLOW_PROMPT_OVERRIDE` | No | `false` | Allow per-request system prompt overrides (dev only) |
 
-See [`.env.example`](.env.example) for the full list.
+See [.env.example](.env.example) for a complete template.
 
-## Testing
+## Testing & Linting
 
 ```bash
-python -m pytest tests/ -v          # All 279+ tests
-python -m pytest tests/ -v -x       # Stop on first failure
-python -m pytest tests/test_sanitizer.py -v   # Specific module
+python -m ruff check . --no-cache --isolated --select E4,E7,E9,F
+python -m pytest tests/ -v
 ```
 
-All tests are deterministic — no LLM calls needed.
+All **2,794 tests** across 67 test modules run deterministically offline across Linux, macOS, and Windows with zero live LLM or network calls.
 
-## Security
+## Security & Contributing
 
-See [SECURITY.md](SECURITY.md) for vulnerability reporting, security design, and production hardening checklist.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, code style, and PR guidelines.
+- See [SECURITY.md](SECURITY.md) for vulnerability reporting, control-plane isolation, and the production hardening checklist.
+- See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for development setup and PR guidelines.
 
 ## License
 
-See [LICENSE](LICENSE) for details.
+No open-source license file is currently published in this repository; contact the repository owner regarding usage or redistribution terms.

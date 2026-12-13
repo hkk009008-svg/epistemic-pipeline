@@ -18,8 +18,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from pipeline.adversarial import load_scenario_corpus
-from pipeline.profiler import (
+from pipeline.adversarial import load_scenario_corpus  # noqa: E402
+from pipeline.profiler import (  # noqa: E402
     AdversarialHarness,
     LimitReportGenerator,
     ProfilerConfig,
@@ -39,8 +39,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--scenarios-path",
         type=str,
-        default=str(PROJECT_ROOT / "knowledge_data" / "corpus" / "scenarios.json"),
-        help="Path to scenarios.json corpus file",
+        default=str(PROJECT_ROOT / "benchmarks" / "corpus" / "scenarios.json"),
+        help="Path to scenarios.json corpus file (defaults to benchmarks/corpus/scenarios.json)",
     )
     parser.add_argument(
         "--unsupported-threshold",
@@ -174,7 +174,7 @@ def main() -> int:
         metadata={"scenarios_path": args.scenarios_path},
     )
 
-    print(f"[*] Exporting reports to:")
+    print("[*] Exporting reports to:")
     print(f"    - Markdown: {md_path}")
     print(f"    - JSON    : {json_path}")
     LimitReportGenerator.export_reports(

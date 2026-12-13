@@ -15,6 +15,7 @@ import os
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -250,7 +251,7 @@ def _distribution_runtime_identity() -> AgyRuntimeIdentity:
         raise AgyEvaluationProviderError("LOCALHARNESS_AMBIGUOUS")
     harness_path, harness_bytes = localharness[0]
     mode = harness_path.stat().st_mode
-    if mode & (stat.S_IWGRP | stat.S_IWOTH):
+    if os.name != "nt" and (mode & (stat.S_IWGRP | stat.S_IWOTH)):
         raise AgyEvaluationProviderError("LOCALHARNESS_WRITABLE")
     return AgyRuntimeIdentity(
         sdk_artifact_sha256=aggregate.hexdigest(),
@@ -280,6 +281,37 @@ async def _read_bounded(
 
 
 async def _terminate_process_group(process: asyncio.subprocess.Process) -> None:
+    if os.name == "nt":
+        if process.returncode is not None:
+            return
+        sys_root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT") or r"C:\Windows"
+        taskkill = Path(sys_root) / "System32" / "taskkill.exe"
+        if taskkill.is_file():
+            try:
+                killer = await asyncio.create_subprocess_exec(
+                    str(taskkill),
+                    "/F",
+                    "/T",
+                    "/PID",
+                    str(process.pid),
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                await asyncio.wait_for(killer.wait(), timeout=2.0)
+            except (OSError, TimeoutError):
+                pass
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), timeout=1.0)
+        except TimeoutError as exc:
+            raise AgyEvaluationProviderError("WORKER_GROUP_RETAINED") from exc
+        if process.returncode is None:
+            raise AgyEvaluationProviderError("WORKER_GROUP_RETAINED")
+        return
+
     def group_exists() -> bool:
         try:
             os.killpg(process.pid, 0)
@@ -430,6 +462,26 @@ class AgyEvaluationProvider:
                 "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
                 "PYTHONNOUSERSITE": "1",
             }
+            popen_kwargs: dict[str, Any]
+            if os.name == "nt":
+                sys_root = (
+                    os.environ.get("SystemRoot")
+                    or os.environ.get("SYSTEMROOT")
+                    or r"C:\Windows"
+                )
+                env.update({
+                    "SystemRoot": sys_root,
+                    "USERPROFILE": str(directories["home"]),
+                    "TEMP": str(directories["tmp"]),
+                    "TMP": str(directories["tmp"]),
+                    "PATH": str(Path(sys_root) / "System32"),
+                    "PYTHONUTF8": "1",
+                })
+                popen_kwargs = {
+                    "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                }
+            else:
+                popen_kwargs = {"start_new_session": True}
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-I",
@@ -439,7 +491,7 @@ class AgyEvaluationProvider:
                 stderr=asyncio.subprocess.PIPE,
                 cwd=directories["cwd"],
                 env=env,
-                start_new_session=True,
+                **popen_kwargs,
             )
             if process.stdin is None or process.stdout is None or process.stderr is None:
                 raise AgyEvaluationProviderError("WORKER_PIPE_SETUP")
@@ -546,10 +598,20 @@ class AgyEvaluationProvider:
                         task.cancel()
                 if pending_tasks:
                     await asyncio.gather(*pending_tasks, return_exceptions=True)
-                try:
-                    shutil.rmtree(scratch)
-                except OSError as exc:
-                    raise AgyEvaluationProviderError("SCRATCH_CLEANUP") from exc
+                last_cleanup_exc: OSError | None = None
+                attempts = 10 if os.name == "nt" else 1
+                for attempt in range(attempts):
+                    try:
+                        if scratch.exists():
+                            shutil.rmtree(scratch)
+                        last_cleanup_exc = None
+                        break
+                    except OSError as exc:
+                        last_cleanup_exc = exc
+                        if attempt + 1 < attempts:
+                            await asyncio.sleep(0.02)
+                if last_cleanup_exc is not None:
+                    raise AgyEvaluationProviderError("SCRATCH_CLEANUP") from last_cleanup_exc
                 if scratch.exists():
                     raise AgyEvaluationProviderError("SCRATCH_RETAINED")
         if result is None or receipt is None:  # pragma: no cover - construction guard

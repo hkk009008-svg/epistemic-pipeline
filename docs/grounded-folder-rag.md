@@ -207,13 +207,29 @@ Omitting or supplying a stale head for a real update returns HTTP 409. Repeating
 the exact active representation is idempotent and does not append a duplicate
 revision.
 
-Query the corpus:
+List active documents in the corpus (optionally filtered by logical folder) or
+bulk-sync `.md` / `.txt` UTF-8 files from a local server folder:
+
+```bash
+curl "http://localhost:8000/api/grounded/documents?folder=personal/preferences" \
+  -H "Authorization: Bearer $KNOWLEDGE_API_TOKEN"
+
+curl -X POST http://localhost:8000/api/grounded/sync-folder \
+  -H "Authorization: Bearer $KNOWLEDGE_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"folder_path": "/absolute/server/path/to/docs", "target_folder": "guides"}'
+```
+
+Query the corpus and inspect a persisted metadata-only run receipt by `run_id`:
 
 ```bash
 curl -X POST http://localhost:8000/api/grounded/query \
   -H "Authorization: Bearer $KNOWLEDGE_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"prompt": "Which editor does Alice prefer?", "top_k": 6}'
+
+curl http://localhost:8000/api/grounded/receipts/<run_id> \
+  -H "Authorization: Bearer $KNOWLEDGE_API_TOKEN"
 ```
 
 The versioned `grounded-rag-v1` response exposes the status, rendered answer,

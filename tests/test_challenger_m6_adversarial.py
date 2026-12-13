@@ -17,11 +17,6 @@ import pytest
 
 from pipeline.sanitizer import (
     _BANNED_EVIDENCE_RE,
-    _BARE_PERCENT_RE,
-    _clean_grammar_and_punctuation,
-    _has_nearby_citation,
-    _replace_bare_percents,
-    route_prompt,
     sanitize_output,
 )
 
