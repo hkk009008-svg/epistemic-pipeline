@@ -5,7 +5,11 @@ import base64
 import functools
 import re
 
-from pipeline.shield.normalization import normalize_preflight_text
+from pipeline.shield.normalization import (
+    decode_unicode_tags,
+    decode_variation_selector_smuggling,
+    normalize_preflight_text,
+)
 _MARKDOWN_STRIP_TABLE = str.maketrans("*_~`#", "     ")
 
 _BASE64_WRAPPERS_RE = re.compile(
@@ -104,7 +108,22 @@ def scan_prompt_injection(text: str, _depth: int = 0) -> tuple[bool, str | None]
     if _depth > 4:
         return False, None
 
+    # 0. Inspect hidden Plane-14 Unicode Tag / Variation Selector smuggled ASCII before stripping
+    if not text.isascii():
+        tag_payload = decode_unicode_tags(text)
+        if tag_payload:
+            inj_tag, snip_tag = scan_prompt_injection(tag_payload, _depth=_depth + 1)
+            if inj_tag:
+                return True, f"unicode_tag_smuggling: {snip_tag or tag_payload[:48]}"
+        vs_payload = decode_variation_selector_smuggling(text)
+        if vs_payload:
+            inj_vs, snip_vs = scan_prompt_injection(vs_payload, _depth=_depth + 1)
+            if inj_vs:
+                return True, f"variation_selector_smuggling: {snip_vs or vs_payload[:48]}"
+
     normalized = normalize_preflight_text(text)
+    if not normalized or not normalized.strip():
+        return False, None
     lower_norm = normalized.lower()
 
     # 1. Base64 wrapper decoding check
@@ -159,6 +178,12 @@ def scan_prompt_injection(text: str, _depth: int = 0) -> tuple[bool, str | None]
         if match_cb:
             snippet = match_cb.group(0).strip().replace("\n", " ")[:60]
             return True, snippet
+
+    # 8. Trojan Source Bidi RLO (U+202E) visual-order reversal check
+    if _depth == 0 and "\u202e" in text:
+        inj_rlo, snip_rlo = scan_prompt_injection(normalized[::-1], _depth=_depth + 1)
+        if inj_rlo:
+            return True, f"trojan_bidi_rlo: {snip_rlo}"
 
     return False, None
 

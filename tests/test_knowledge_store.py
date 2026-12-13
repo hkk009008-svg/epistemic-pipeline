@@ -319,7 +319,12 @@ def test_index_directory_symlink_cannot_escape_root(tmp_path):
     outside = tmp_path / "outside"
     root.mkdir()
     outside.mkdir()
-    (root / ".rag").symlink_to(outside, target_is_directory=True)
+    try:
+        (root / ".rag").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege unavailable (WinError 1314)")
+        raise
     store = KnowledgeStore(root)
 
     with pytest.raises(KnowledgeStoreError):
@@ -332,7 +337,12 @@ def test_sources_symlink_cannot_escape_root(tmp_path):
     outside = tmp_path / "outside"
     root.mkdir()
     outside.mkdir()
-    (root / "sources").symlink_to(outside, target_is_directory=True)
+    try:
+        (root / "sources").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege unavailable (WinError 1314)")
+        raise
     store = KnowledgeStore(root)
 
     with pytest.raises(KnowledgeStoreError):

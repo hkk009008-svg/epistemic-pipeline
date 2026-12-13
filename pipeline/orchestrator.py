@@ -22,7 +22,7 @@ from pipeline.prompts import DEFAULT_GPT1_SYSTEM, DEFAULT_GPT2_SYSTEM, DEFAULT_G
 from pipeline.sanitizer import route_prompt, sanitize_output
 from pipeline.helpers import PipelineError, call_llm, is_activation_phrase
 from pipeline.verifier import parse_gpt2, _all_soft, recompute_verdict, build_gpt2_user_content, canonical_finding_type
-from pipeline.arbiter import parse_gpt3, apply_edits, apply_edits_by_id
+from pipeline.arbiter import parse_gpt3, apply_edits, apply_edits_by_id, guard_arbiter_decision
 from pipeline.convergence import should_continue_rewrite
 from pipeline.search import should_search, perform_web_search, refine_search_query, fetch_claim_evidence, compute_source_authority
 from pipeline.source_match import recategorize_with_sources, filter_findings_with_sources, build_source_keyword_sets
@@ -722,22 +722,13 @@ def run_pipeline(
     arbiter_decision, arbiter_rationale, arbiter_edits, arbiter_policy_notes = parse_gpt3(gpt3_raw)
     _emit_stage_complete(emit, "gpt3", data={"decision": arbiter_decision})
 
-    # Safety net: override BLOCK to ALLOW_WITH_EDITS when the response
-    # contains any truthful content.  The GPT-3 prompt says "BLOCK only when
-    # the ENTIRE response is unsalvageable fabrication", but gpt-4o-mini
-    # frequently over-BLOCKs.  If at least one claim is Observed, Supported,
-    # or even Inference, the response has salvageable content.
-    if arbiter_decision == "BLOCK" and claim_table:
-        salvageable_cats = {"supported", "observed", "inference", "user-provided"}
-        has_truthful = any(
-            (ct.category if isinstance(ct.category, str) else "").lower().strip() in salvageable_cats
-            for ct in claim_table
-        )
-        if has_truthful:
-            arbiter_decision = "ALLOW_WITH_EDITS"
-            arbiter_rationale = [
-                "Overridden from BLOCK: claim table contains truthful content that can be preserved with edits."
-            ] + arbiter_rationale
+    # Adaptive Poisoning Guard (aligned with async stage_arbiter)
+    guarded_decision, guard_notes = guard_arbiter_decision(
+        arbiter_decision, claim_table, findings,
+    )
+    if guard_notes:
+        arbiter_rationale = guard_notes + arbiter_rationale
+    arbiter_decision = guarded_decision
 
     metrics.arbiter_decision = arbiter_decision
 
@@ -923,24 +914,8 @@ def run_pipeline(
             **search_kwargs, **decomp_kwargs,
         )
 
-    # ---- Fallback: ALLOW_WITH_EDITS rewrite failed → downgrade to Unknown framing ----
-    # The arbiter decided ALLOW_WITH_EDITS (not BLOCK), meaning the content is
-    # salvageable. If the rewrite loop couldn't converge, fall back to framing
-    # everything as Unknown rather than returning FAIL.
-    fallback_prompt = (
-        f"You previously produced this response:\n\n---\n{rewrite_output}\n---\n\n"
-        f"The verification system could not clear all violations after multiple attempts.\n"
-        f"Rewrite your response so that ALL factual claims are framed as "
-        f"Unknown(Actionable) or Unknown(Structural).\n"
-        f"Preserve the structure and topic coverage, but present everything as unverified.\n"
-        f"List authoritative sources where the user can verify each claim.\n"
-        f"Set Confidence to Low.\n"
-        f"Output the corrected response in full."
-    )
-    fallback_output = call_llm(gpt1_cfg, gpt1_system, fallback_prompt)
-    fallback_output = sanitize_output(fallback_output, flags, tier=tier)
-
-    metrics.final_verdict = "PASS"
+    # ---- Fail-closed: ALLOW_WITH_EDITS rewrite exhausted without passing verification ----
+    metrics.final_verdict = "FAIL"
     metrics.confidence_label = "Low"
     metrics.convergence_outcome = "fallback"
     metrics.finish()
@@ -950,15 +925,15 @@ def run_pipeline(
         gpt1_input=req.prompt, gpt1_output=gpt1_output, bypassed=False,
         gpt2_raw=gpt2_raw, claim_table=claim_table, violations=violations,
         gpt2_verdict=gpt2_verdict, gpt2_reasoning=gpt2_reasoning,
-        arbiter_invoked=True, arbiter_decision="ALLOW_WITH_EDITS",
+        arbiter_invoked=True, arbiter_decision=arbiter_decision,
         arbiter_rationale=arbiter_rationale, arbiter_edits=arbiter_edits,
         arbiter_policy_notes=arbiter_policy_notes, arbiter_raw=gpt3_raw,
-        rewrite_occurred=True, rewrite_output=fallback_output,
+        rewrite_occurred=True, rewrite_output=rewrite_output,
         rewrite_gpt2_raw=re_gpt2_raw, rewrite_claim_table=re_ct,
         rewrite_violations=re_viol, rewrite_verdict=re_verdict,
         rewrite_reasoning=re_reasoning,
-        final_verdict="PASS",
-        final_result=fallback_output,
+        final_verdict="FAIL",
+        final_result=_fail_message(flags, search_performed),
         prompt_flags=flags, sanitizer_applied=True,
         confidence=ConfidenceBreakdown(
             observed_pct=0, inference_pct=0, hypothesis_pct=0,

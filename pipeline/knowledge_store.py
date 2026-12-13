@@ -434,17 +434,80 @@ def chunk_text(content: str, max_words: int = 180, overlap_words: int = 30) -> l
     return chunks
 
 
+_REPARSE_NAME_SURROGATE_BIT = 0x20000000
+
+
+def _is_symlink_or_reparse(path: Path) -> bool:
+    """Return True if path is a symlink, Windows directory junction, or surrogate reparse point."""
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        if callable(is_junction) and is_junction():
+            return True
+        st = path.lstat()
+        if (getattr(st, "st_reparse_tag", 0) & _REPARSE_NAME_SURROGATE_BIT) != 0:
+            return True
+    except OSError:
+        return False
+    return False
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQLite LIKE metacharacters (\\, %, _) for queries using ESCAPE '\\'."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _normalize_resolved_path(path: Path) -> Path:
+    """Normalize Windows '\\\\?\\' extended-length prefix from Path.resolve()."""
+    if os.name == "nt":
+        raw = str(path)
+        if raw.startswith("\\\\?\\UNC\\"):
+            return Path("\\\\" + raw[8:])
+        if raw.startswith("\\\\?\\"):
+            return Path(raw[4:])
+    return path
+
+
 class KnowledgeStore:
     """Single authenticated corpus backed by immutable source versions + FTS5."""
 
-    def __init__(self, root: str | Path):
-        self.root = Path(root).expanduser().resolve()
+    def __init__(
+        self,
+        root: str | Path,
+        allowed_root: Path | str | None = None,
+    ):
+        self._raw_root = Path(root).expanduser()
+        self.root = _normalize_resolved_path(self._raw_root.resolve())
+        self._explicit_allowed_root = (
+            _normalize_resolved_path(Path(allowed_root).expanduser().resolve())
+            if allowed_root is not None and str(allowed_root).strip() != ""
+            else None
+        )
         self.sources_dir = self.root / "sources"
         self.internal_dir = self.root / ".rag"
         self.index_path = self.internal_dir / "index.sqlite3"
 
+    @property
+    def allowed_root(self) -> Path | None:
+        if self._explicit_allowed_root is not None:
+            return self._explicit_allowed_root
+        env_root = os.environ.get("KNOWLEDGE_INGEST_ROOT", "").strip()
+        if env_root:
+            return _normalize_resolved_path(Path(env_root).expanduser().resolve())
+        return None
+
     def _safe_child(self, parent: Path, *parts: str) -> Path:
-        candidate = parent.joinpath(*parts).resolve(strict=False)
+        if _is_symlink_or_reparse(self._raw_root) or _is_symlink_or_reparse(self.root):
+            raise KnowledgeStoreError("knowledge root must not be a symbolic link or reparse point")
+        if _is_symlink_or_reparse(parent):
+            raise KnowledgeStoreError("knowledge path must not traverse a symbolic link or reparse point")
+        current = parent
+        for part in parts:
+            current = current / part
+            if _is_symlink_or_reparse(current):
+                raise KnowledgeStoreError("knowledge path must not traverse a symbolic link or reparse point")
+        candidate = _normalize_resolved_path(parent.joinpath(*parts).resolve(strict=False))
         try:
             candidate.relative_to(self.root)
         except ValueError as exc:
@@ -452,13 +515,15 @@ class KnowledgeStore:
         return candidate
 
     def _connect(self, *, create: bool) -> sqlite3.Connection | None:
+        if _is_symlink_or_reparse(self._raw_root) or _is_symlink_or_reparse(self.root):
+            raise KnowledgeStoreError("knowledge root must not be a symbolic link or reparse point")
+        if _is_symlink_or_reparse(self.internal_dir):
+            raise KnowledgeStoreError("knowledge index directory must not be a symbolic link or reparse point")
         safe_index_path = self._safe_child(self.root, ".rag", "index.sqlite3")
-        if self.internal_dir.is_symlink():
-            raise KnowledgeStoreError("knowledge index directory must not be a symbolic link")
         if not create and not safe_index_path.exists():
             return None
-        if safe_index_path.is_symlink():
-            raise KnowledgeStoreError("knowledge index must not be a symbolic link")
+        if _is_symlink_or_reparse(safe_index_path):
+            raise KnowledgeStoreError("knowledge index must not be a symbolic link or reparse point")
         if create:
             self.internal_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             try:
@@ -470,6 +535,8 @@ class KnowledgeStore:
         try:
             conn.execute("PRAGMA busy_timeout=10000")
             conn.execute("PRAGMA synchronous=FULL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA recursive_triggers=ON")
             current_schema = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if current_schema > DATABASE_SCHEMA_VERSION:
                 raise KnowledgeStoreError(
@@ -500,6 +567,8 @@ class KnowledgeStore:
         conn.execute("PRAGMA busy_timeout=10000")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA recursive_triggers=ON")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS documents (
@@ -757,18 +826,31 @@ class KnowledgeStore:
                 os.chmod(directory, 0o700)
             except OSError:
                 pass
-        if version_path.is_symlink():
-            raise KnowledgeStoreError("source version must not be a symbolic link")
+        if _is_symlink_or_reparse(version_path):
+            raise KnowledgeStoreError("source version must not be a symbolic link or reparse point")
         if not version_path.exists():
             temporary_path: Path | None = None
+            fd_owned = False
+            fd = -1
             try:
                 fd, temporary_name = tempfile.mkstemp(
                     dir=versions_dir,
                     prefix=f".{source_sha}.",
                     suffix=".tmp",
                 )
+                fd_owned = True
                 temporary_path = Path(temporary_name)
-                os.fchmod(fd, 0o600)
+                if hasattr(os, "fchmod"):
+                    try:
+                        os.fchmod(fd, 0o600)
+                    except OSError:
+                        pass
+                else:
+                    try:
+                        os.chmod(temporary_path, 0o600)
+                    except OSError:
+                        pass
+                fd_owned = False
                 with os.fdopen(fd, "wb") as handle:
                     handle.write(source_bytes)
                     handle.flush()
@@ -785,9 +867,17 @@ class KnowledgeStore:
                             os.replace(temporary_path, version_path)
                         except FileExistsError:
                             pass
+                        except PermissionError:
+                            if not version_path.exists():
+                                raise
                     else:
                         raise
             finally:
+                if fd_owned and fd >= 0:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
                 if temporary_path is not None:
                     temporary_path.unlink(missing_ok=True)
         if _sha256_bytes(version_path.read_bytes()) != source_sha:
@@ -1048,8 +1138,11 @@ class KnowledgeStore:
                 )
             key = (row["relative_path"], row["source_sha256"])
             if key not in source_cache:
-                source_path = self._safe_child(self.root, *Path(row["relative_path"]).parts)
-                if source_path.is_symlink() or not source_path.is_file():
+                try:
+                    source_path = self._safe_child(self.root, *Path(row["relative_path"]).parts)
+                except KnowledgeStoreError as exc:
+                    raise StaleKnowledgeIndexError("indexed source is missing or unsafe") from exc
+                if _is_symlink_or_reparse(source_path) or not source_path.is_file():
                     raise StaleKnowledgeIndexError("indexed source is missing or unsafe")
                 source_bytes = source_path.read_bytes()
                 if _sha256_bytes(source_bytes) != row["source_sha256"]:
@@ -1114,64 +1207,107 @@ class KnowledgeStore:
                 coverage_reasons=initial_coverage,
             )
 
-        if not terms:
-            corpus_revision = self._corpus_revision(conn)
-            conn.close()
-            return self._build_packet(
-                canonical_query,
-                corpus_revision,
-                [],
-                coverage_reasons=initial_coverage,
-            )
-        match_query = " OR ".join(f'"{term.replace(chr(34), chr(34) * 2)}"' for term in terms)
-
         try:
             conn.execute("BEGIN")
             corpus_revision = self._corpus_revision(conn)
-            candidate_rows = conn.execute(
-                """
-                SELECT chunks.evidence_id, chunks.document_id,
-                       documents.active_revision_id AS document_revision_id,
-                       documents.chunk_count AS document_chunk_count,
-                       chunks.folder,
-                       chunks.title, chunks.relative_path, chunks.source_sha256,
-                       chunks.chunk_sha256, chunks.start_char, chunks.end_char,
-                       chunks.start_line, chunks.end_line, chunks.body,
-                       active_version.revision_id AS revision_record_id,
-                       active_version.document_id AS revision_document_id,
-                       active_version.source_sha256 AS revision_source_sha256,
-                       active_version.folder AS revision_folder,
-                       active_version.title AS revision_title,
-                       active_version.relative_path AS revision_relative_path,
-                       active_version.chunk_count AS revision_chunk_count,
-                       active_version.supersedes_revision_id AS revision_parent_id,
-                       active_version.revision_reason AS revision_reason,
-                       bm25(chunks, 0.0, 1.5, 1.5, 2.0, 0.0, 0.0,
-                                   0.0, 0.0, 0.0, 0.0, 0.0, 1.0) AS score
-                FROM chunks
-                JOIN documents ON documents.document_id = chunks.document_id
-                    AND documents.folder = chunks.folder
-                    AND documents.title = chunks.title
-                    AND documents.source_sha256 = chunks.source_sha256
-                    AND documents.relative_path = chunks.relative_path
-                LEFT JOIN document_versions AS active_version
-                    ON active_version.revision_id = documents.active_revision_id
-                WHERE chunks MATCH ?
-                ORDER BY score ASC, chunks.evidence_id ASC
-                LIMIT ?
-                """,
-                (match_query, max((top_k + 1) * 4, 64)),
-            ).fetchall()
-            min_matched_terms = min(2, len(terms))
-            meaningful_rows = []
-            for row in candidate_rows:
-                searchable = (
-                    f"{row['folder']} {row['title']} {row['document_id']} {row['body']}"
-                ).casefold()
-                chunk_tokens = set(_QUERY_TOKEN_RE.findall(searchable))
-                matched_count = sum(1 for term in terms if term in chunk_tokens)
-                if matched_count >= min_matched_terms:
-                    meaningful_rows.append(row)
+            meaningful_rows: list[sqlite3.Row] = []
+            fetch_limit = max((top_k + 1) * 4, 64)
+            if terms:
+                match_query = " OR ".join(
+                    f'"{term.replace(chr(34), chr(34) * 2)}"' for term in terms
+                )
+                candidate_rows = conn.execute(
+                    """
+                    SELECT chunks.evidence_id, chunks.document_id,
+                           documents.active_revision_id AS document_revision_id,
+                           documents.chunk_count AS document_chunk_count,
+                           chunks.folder,
+                           chunks.title, chunks.relative_path, chunks.source_sha256,
+                           chunks.chunk_sha256, chunks.start_char, chunks.end_char,
+                           chunks.start_line, chunks.end_line, chunks.body,
+                           active_version.revision_id AS revision_record_id,
+                           active_version.document_id AS revision_document_id,
+                           active_version.source_sha256 AS revision_source_sha256,
+                           active_version.folder AS revision_folder,
+                           active_version.title AS revision_title,
+                           active_version.relative_path AS revision_relative_path,
+                           active_version.chunk_count AS revision_chunk_count,
+                           active_version.supersedes_revision_id AS revision_parent_id,
+                           active_version.revision_reason AS revision_reason,
+                           bm25(chunks, 0.0, 1.5, 1.5, 2.0, 0.0, 0.0,
+                                       0.0, 0.0, 0.0, 0.0, 0.0, 1.0) AS score
+                    FROM chunks
+                    JOIN documents ON documents.document_id = chunks.document_id
+                        AND documents.folder = chunks.folder
+                        AND documents.title = chunks.title
+                        AND documents.source_sha256 = chunks.source_sha256
+                        AND documents.relative_path = chunks.relative_path
+                    LEFT JOIN document_versions AS active_version
+                        ON active_version.revision_id = documents.active_revision_id
+                    WHERE chunks MATCH ?
+                    ORDER BY score ASC, chunks.evidence_id ASC
+                    LIMIT ?
+                    """,
+                    (match_query, fetch_limit),
+                ).fetchall()
+                min_matched_terms = min(2, len(terms))
+                for row in candidate_rows:
+                    searchable = (
+                        f"{row['folder']} {row['title']} {row['document_id']} {row['body']}"
+                    ).casefold()
+                    chunk_tokens = set(_QUERY_TOKEN_RE.findall(searchable))
+                    matched_count = sum(1 for term in terms if term in chunk_tokens)
+                    if matched_count >= min_matched_terms:
+                        meaningful_rows.append(row)
+
+            if not meaningful_rows and not query_term_limited:
+                like_pattern = f"%{_escape_like(canonical_query.lower())}%"
+                meaningful_rows = list(
+                    conn.execute(
+                        """
+                        SELECT chunks.evidence_id, chunks.document_id,
+                               documents.active_revision_id AS document_revision_id,
+                               documents.chunk_count AS document_chunk_count,
+                               chunks.folder,
+                               chunks.title, chunks.relative_path, chunks.source_sha256,
+                               chunks.chunk_sha256, chunks.start_char, chunks.end_char,
+                               chunks.start_line, chunks.end_line, chunks.body,
+                               active_version.revision_id AS revision_record_id,
+                               active_version.document_id AS revision_document_id,
+                               active_version.source_sha256 AS revision_source_sha256,
+                               active_version.folder AS revision_folder,
+                               active_version.title AS revision_title,
+                               active_version.relative_path AS revision_relative_path,
+                               active_version.chunk_count AS revision_chunk_count,
+                               active_version.supersedes_revision_id AS revision_parent_id,
+                               active_version.revision_reason AS revision_reason,
+                               0.0 AS score
+                        FROM chunks
+                        JOIN documents ON documents.document_id = chunks.document_id
+                            AND documents.folder = chunks.folder
+                            AND documents.title = chunks.title
+                            AND documents.source_sha256 = chunks.source_sha256
+                            AND documents.relative_path = chunks.relative_path
+                        LEFT JOIN document_versions AS active_version
+                            ON active_version.revision_id = documents.active_revision_id
+                        WHERE (
+                            LOWER(chunks.body) LIKE ? ESCAPE '\\'
+                            OR LOWER(chunks.title) LIKE ? ESCAPE '\\'
+                            OR LOWER(chunks.folder) LIKE ? ESCAPE '\\'
+                            OR LOWER(chunks.document_id) LIKE ? ESCAPE '\\'
+                        )
+                        ORDER BY chunks.evidence_id ASC
+                        LIMIT ?
+                        """,
+                        (
+                            like_pattern,
+                            like_pattern,
+                            like_pattern,
+                            like_pattern,
+                            fetch_limit,
+                        ),
+                    ).fetchall()
+                )
 
             top_k_limited = len(meaningful_rows) > top_k
             rows = meaningful_rows[:top_k]
@@ -1395,34 +1531,97 @@ class KnowledgeStore:
         finally:
             conn.close()
 
-    def sync_folder(self, folder_path: str | Path, target_folder: str = "general") -> list[DocumentRecord]:
+    def sync_folder(
+        self,
+        folder_path: str | Path,
+        target_folder: str = "general",
+        allowed_root: Path | str | None = None,
+    ) -> list[DocumentRecord]:
         """Ingest all readable text and markdown documents from a filesystem directory."""
-        path = Path(folder_path).resolve()
+        effective_allowed = (
+            _normalize_resolved_path(Path(allowed_root).expanduser().resolve())
+            if allowed_root is not None and str(allowed_root).strip() != ""
+            else self.allowed_root
+        )
+        raw_path = Path(folder_path).expanduser()
+        if _is_symlink_or_reparse(raw_path):
+            raise KnowledgeStoreError(
+                f"Refusing symbolic link or reparse point for sync_folder: {folder_path}"
+            )
+        path = _normalize_resolved_path(raw_path.resolve(strict=False))
+        if effective_allowed is not None:
+            try:
+                path.relative_to(effective_allowed)
+            except ValueError as exc:
+                raise KnowledgeStoreError(
+                    f"sync_folder path {folder_path!r} resolves outside allowed root {effective_allowed}"
+                ) from exc
         if not path.is_dir():
             raise KnowledgeStoreError(f"Directory not found: {folder_path}")
+        if _is_symlink_or_reparse(path):
+            raise KnowledgeStoreError(
+                f"Refusing symbolic link or reparse point for sync_folder: {folder_path}"
+            )
 
         supported_exts = {".txt", ".md", ".markdown", ".json", ".csv", ".py", ".html"}
+        candidate_files: list[Path] = []
+
+        def _collect_safe_files(directory: Path) -> None:
+            try:
+                entries = sorted(os.scandir(directory), key=lambda e: e.name)
+            except OSError as exc:
+                raise KnowledgeStoreError(f"Unable to scan directory {directory}: {exc}") from exc
+            for entry in entries:
+                entry_path = Path(entry.path)
+                if _is_symlink_or_reparse(entry_path):
+                    raise KnowledgeStoreError(
+                        f"Refusing symbolic link or reparse point during ingest: {entry_path}"
+                    )
+                if entry.is_dir(follow_symlinks=False):
+                    _collect_safe_files(entry_path)
+                elif (
+                    entry.is_file(follow_symlinks=False)
+                    and entry_path.suffix.lower() in supported_exts
+                    and not entry_path.name.startswith(".")
+                ):
+                    resolved_file = _normalize_resolved_path(entry_path.resolve(strict=False))
+                    try:
+                        resolved_file.relative_to(path)
+                    except ValueError as exc:
+                        raise KnowledgeStoreError(
+                            f"Ingest file escapes sync_folder root: {entry_path}"
+                        ) from exc
+                    if effective_allowed is not None:
+                        try:
+                            resolved_file.relative_to(effective_allowed)
+                        except ValueError as exc:
+                            raise KnowledgeStoreError(
+                                f"Ingest file escapes allowed root: {entry_path}"
+                            ) from exc
+                    candidate_files.append(entry_path)
+
+        _collect_safe_files(path)
+
         records = []
-        for file in sorted(path.rglob("*")):
-            if file.is_file() and file.suffix.lower() in supported_exts and not file.name.startswith("."):
-                try:
-                    content = file.read_text(encoding="utf-8")
-                except (UnicodeDecodeError, OSError):
-                    continue
-                if not content.strip():
-                    continue
-                rel = file.relative_to(path).as_posix()
-                doc_id = re.sub(r"[^A-Za-z0-9_-]", "_", rel)
-                title = file.stem.replace("_", " ").title()
-                subfolder = target_folder
-                if file.parent != path:
-                    subfolder = f"{target_folder}/{file.parent.relative_to(path).as_posix()}"
-                rec = self.upsert_document(
-                    document_id=doc_id,
-                    folder=subfolder,
-                    title=title,
-                    content=content,
-                    revision_reason=None,
-                )
-                records.append(rec)
+        for file in sorted(candidate_files):
+            try:
+                content = file.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            if not content.strip():
+                continue
+            rel = file.relative_to(path).as_posix()
+            doc_id = re.sub(r"[^A-Za-z0-9_-]", "_", rel)
+            title = file.stem.replace("_", " ").title()
+            subfolder = target_folder
+            if file.parent != path:
+                subfolder = f"{target_folder}/{file.parent.relative_to(path).as_posix()}"
+            rec = self.upsert_document(
+                document_id=doc_id,
+                folder=subfolder,
+                title=title,
+                content=content,
+                revision_reason=None,
+            )
+            records.append(rec)
         return records

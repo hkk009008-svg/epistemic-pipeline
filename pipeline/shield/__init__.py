@@ -1,5 +1,11 @@
 """Deterministic Preflight Shield for Epistemic Verification (<0.05ms)."""
 from pipeline.shield.normalization import (
+    TROJAN_BIDI_CODEPOINTS,
+    UNICODE_TAG_CODEPOINTS,
+    VARIATION_SELECTOR_CODEPOINTS,
+    decode_unicode_tags,
+    decode_variation_selector_smuggling,
+    detect_suspicious_unicode,
     normalize_preflight_text,
     normalize_text_for_scan,
 )
@@ -57,6 +63,12 @@ from pipeline.shield.preflight import (
 
 __all__ = [
     "PreflightResult",
+    "TROJAN_BIDI_CODEPOINTS",
+    "UNICODE_TAG_CODEPOINTS",
+    "VARIATION_SELECTOR_CODEPOINTS",
+    "decode_unicode_tags",
+    "decode_variation_selector_smuggling",
+    "detect_suspicious_unicode",
     "normalize_preflight_text",
     "normalize_text_for_scan",
     "scan_prompt_injection",
