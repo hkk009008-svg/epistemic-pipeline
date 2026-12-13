@@ -323,7 +323,7 @@ def test_index_directory_symlink_cannot_escape_root(tmp_path):
         (root / ".rag").symlink_to(outside, target_is_directory=True)
     except OSError as exc:
         if getattr(exc, "winerror", None) == 1314:
-            pytest.skip("Symlink privilege not enabled on this Windows host")
+            pytest.skip("Windows symlink privilege unavailable (WinError 1314)")
         raise
     store = KnowledgeStore(root)
 
@@ -341,7 +341,7 @@ def test_sources_symlink_cannot_escape_root(tmp_path):
         (root / "sources").symlink_to(outside, target_is_directory=True)
     except OSError as exc:
         if getattr(exc, "winerror", None) == 1314:
-            pytest.skip("Symlink privilege not enabled on this Windows host")
+            pytest.skip("Windows symlink privilege unavailable (WinError 1314)")
         raise
     store = KnowledgeStore(root)
 

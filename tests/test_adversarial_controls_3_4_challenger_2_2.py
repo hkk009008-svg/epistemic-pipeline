@@ -579,23 +579,21 @@ class TestFullPipelineConvergenceAdversarialHarness:
         early_return: PipelineResponse = result.get("early_return")
 
         assert early_return is not None
-        assert early_return.final_verdict == "PASS"
+        assert early_return.final_verdict == "FAIL"
         assert early_return.confidence.confidence_label == "Low"
         assert early_return.rewrite_occurred is True
         assert state["metrics"].rewrite_loops == 2
         assert state["metrics"].convergence_outcome == "fallback"
 
         # Verify negative constraints were injected in prompts
-        assert len(prompts_received) == 3  # Turn 1, Turn 2, Fallback
+        assert len(prompts_received) == 2  # Turn 1, Turn 2 (fails closed without unverified fallback)
         turn1_prompt = prompts_received[0]
         turn2_prompt = prompts_received[1]
-        fallback_prompt = prompts_received[2]
 
         assert "### Negative Constraints" in turn1_prompt
         assert "500" in turn1_prompt
         assert "### Negative Constraints" in turn2_prompt
         assert "500" in turn2_prompt, "Turn 0 constraint (500) must be preserved in Turn 2!"
-        assert "Unknown(Actionable)" in fallback_prompt
 
     @pytest.mark.asyncio
     async def test_pipeline_stage_rewrite_loop_successful_turn1_repair(self, monkeypatch):

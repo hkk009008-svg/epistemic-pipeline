@@ -874,7 +874,7 @@ class TestStageRewriteLoopClosedLoop:
         result = await stage_rewrite_loop(state)
         assert "early_return" in result
         resp = result["early_return"]
-        assert resp.final_verdict == "PASS"
+        assert resp.final_verdict == "FAIL"
         assert resp.confidence.confidence_label == "Low"
         assert metrics.convergence_outcome == "fallback"
         assert metrics.rewrite_loops == 2

@@ -1211,23 +1211,8 @@ async def stage_rewrite_loop(state: PipelineState) -> dict:
             **arbiter_fields,
         )}
 
-    # ---- Fallback: rewrite failed after <=2 turns, frame as Unknown ----
-    fallback_prompt = (
-        f"You previously produced this response:\n\n---\n{rewrite_output}\n---\n\n"
-        f"The verification system could not clear all violations after {iteration_count} attempts.\n"
-        f"Rewrite your response so that ALL factual claims are framed as "
-        f"Unknown(Actionable) or Unknown(Structural).\n"
-        f"Preserve the structure and topic coverage, but present everything as unverified.\n"
-        f"List authoritative sources where the user can verify each claim.\n"
-        f"Set Confidence to Low.\n"
-        f"Output the corrected response in full."
-    )
-    fallback_sm = metrics.start_stage("rewrite_fallback")
-    fallback_output = await call_llm_async(gpt1_cfg, gpt1_system, fallback_prompt)
-    metrics.end_stage(fallback_sm)
-    fallback_output = sanitize_output(fallback_output, flags, tier=tier)
-
-    metrics.final_verdict = "PASS"
+    # ---- Fail-closed: rewrite exhausted without clearing verification violations ----
+    metrics.final_verdict = "FAIL"
     metrics.confidence_label = "Low"
     metrics.convergence_outcome = "fallback"
     metrics.finish()
@@ -1237,11 +1222,11 @@ async def stage_rewrite_loop(state: PipelineState) -> dict:
         gpt2_raw=state.get("gpt2_raw", "{}"), claim_table=state.get("claim_table", []),
         violations=state.get("violations", []),
         gpt2_verdict=state.get("gpt2_verdict", "FAIL"), gpt2_reasoning=state.get("gpt2_reasoning", []),
-        rewrite_occurred=True, rewrite_output=fallback_output,
+        rewrite_occurred=True, rewrite_output=rewrite_output,
         rewrite_gpt2_raw=re.get("gpt2_raw", "{}"), rewrite_claim_table=re.get("claim_table", []),
         rewrite_violations=re.get("violations", []), rewrite_verdict=re.get("verdict", "FAIL"),
         rewrite_reasoning=re.get("reasoning", []),
-        final_verdict="PASS", final_result=fallback_output,
+        final_verdict="FAIL", final_result=_fail_message(flags, state.get("search_performed", False)),
         sanitizer_applied=True,
         confidence=ConfidenceBreakdown(
             observed_pct=0, inference_pct=0, hypothesis_pct=0,
