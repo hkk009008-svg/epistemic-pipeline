@@ -92,22 +92,24 @@ class TestParseGpt2SoftAccumulation:
         assert len(findings) == 3
         assert all(f["severity"] == "soft" for f in findings)
 
-    def test_two_soft_findings_pass(self):
-        """Two soft findings should be PASS (threshold is >= 3)."""
+    def test_two_soft_findings_with_explicit_fail_stay_fail(self):
+        """Two soft findings are below the threshold (>= 3), but GPT-2's explicit FAIL is honoured."""
         raw = json.dumps({
             "claim_table": [],
             "findings": [
                 {"type": "Overconfidence", "severity": "soft", "detail": "X"},
                 {"type": "Missing jurisdiction", "severity": "soft", "detail": "Y"},
             ],
-            "verdict": "FAIL",  # GPT-2 may say FAIL, but we recompute
+            "verdict": "FAIL",
         })
         _, _, verdict, findings, _ = parse_gpt2(raw)
-        assert verdict == "PASS"
-        assert len(findings) == 2
+        assert verdict == "FAIL"
+        assert [f["type"] for f in findings] == [
+            "Overconfidence", "Missing jurisdiction", "Verifier verdict FAIL",
+        ]
 
-    def test_one_soft_finding_pass(self):
-        """One soft finding should be PASS."""
+    def test_one_soft_finding_with_explicit_fail_stays_fail(self):
+        """One soft finding is below the threshold, but GPT-2's explicit FAIL is honoured."""
         raw = json.dumps({
             "claim_table": [],
             "findings": [
@@ -116,7 +118,7 @@ class TestParseGpt2SoftAccumulation:
             "verdict": "FAIL",
         })
         _, _, verdict, _, _ = parse_gpt2(raw)
-        assert verdict == "PASS"
+        assert verdict == "FAIL"
 
 
 # ===================================================================
@@ -125,16 +127,17 @@ class TestParseGpt2SoftAccumulation:
 
 
 class TestParseGpt2VerdictRecomputation:
-    """parse_gpt2 always recomputes the verdict, ignoring GPT-2's own verdict."""
+    """parse_gpt2 recomputes the verdict from findings; GPT-2's own FAIL is never turned into PASS."""
 
-    def test_gpt2_says_fail_but_no_findings_gives_pass(self):
+    def test_gpt2_says_fail_but_no_findings_stays_fail(self):
         raw = json.dumps({
             "claim_table": [],
             "findings": [],
             "verdict": "FAIL",
         })
-        _, _, verdict, _, _ = parse_gpt2(raw)
-        assert verdict == "PASS"
+        _, _, verdict, findings, _ = parse_gpt2(raw)
+        assert verdict == "FAIL"
+        assert [f["type"] for f in findings] == ["Verifier verdict FAIL"]
 
     def test_gpt2_says_pass_but_hard_finding_gives_fail(self):
         raw = json.dumps({
@@ -185,16 +188,21 @@ class TestParseGpt2PrescriptiveCreepFiltering:
         _, violations, verdict, findings, _ = parse_gpt2(
             gpt2_prescriptive_creep_no_outcome_json, flags=flags_all_false
         )
-        assert verdict == "PASS"  # 1 soft < 3 threshold
-        assert len(findings) == 1
+        # 1 soft < 3 threshold, but the fixture's explicit FAIL is honoured
+        # because no tier or context rule removed or downgraded the finding.
+        assert verdict == "FAIL"
+        assert len(findings) == 2
         assert findings[0]["type"] == "Prescriptive creep"
+        assert findings[1]["type"] == "Verifier verdict FAIL"
 
     def test_prescriptive_creep_kept_when_no_flags(
         self, gpt2_prescriptive_creep_no_outcome_json: str
     ):
         """No flags at all -- prescriptive creep is NOT filtered."""
         _, _, verdict, findings, _ = parse_gpt2(gpt2_prescriptive_creep_no_outcome_json)
-        assert len(findings) == 1
+        assert findings[0]["type"] == "Prescriptive creep"
+        # The fixture's explicit FAIL is honoured as an extra hard finding.
+        assert [f["type"] for f in findings[1:]] == ["Verifier verdict FAIL"]
 
     def test_prescriptive_creep_with_outcome_kept_even_with_advice_flag(
         self, gpt2_prescriptive_creep_with_outcome_json: str, flags_advice_requested: dict
@@ -203,9 +211,10 @@ class TestParseGpt2PrescriptiveCreepFiltering:
         _, violations, verdict, findings, _ = parse_gpt2(
             gpt2_prescriptive_creep_with_outcome_json, flags=flags_advice_requested
         )
-        assert len(findings) == 1
         assert findings[0]["type"] == "Prescriptive creep"
         assert "will improve" in findings[0]["detail"]
+        # The fixture's explicit FAIL is honoured as an extra hard finding.
+        assert [f["type"] for f in findings[1:]] == ["Verifier verdict FAIL"]
 
     def test_hard_prescriptive_creep_without_outcome_filtered_when_advice_requested(
         self, flags_advice_requested: dict
@@ -281,12 +290,13 @@ class TestParseGpt2BackwardCompat:
             "verdict": "FAIL",
         })
         claim_table, violations, verdict, findings, _ = parse_gpt2(raw)
-        assert len(findings) == 2
-        assert all(f["severity"] == "soft" for f in findings)
+        assert all(f["severity"] == "soft" for f in findings[:2])
         assert findings[0]["type"] == "Unsupported evidence reference"
         assert findings[1]["type"] == "Overconfidence"
-        # 2 soft findings -> PASS
-        assert verdict == "PASS"
+        # 2 soft findings alone would PASS, but the explicit FAIL is honoured
+        assert verdict == "FAIL"
+        assert len(findings) == 3
+        assert findings[2]["type"] == "Verifier verdict FAIL"
 
     def test_old_violations_three_gives_fail(self):
         raw = json.dumps({
@@ -323,10 +333,10 @@ class TestParseGpt2MalformedInput:
     def test_valid_json_but_wrong_schema(self):
         raw = json.dumps({"foo": "bar"})
         claim_table, violations, verdict, findings, _ = parse_gpt2(raw)
-        # No claim_table, no findings -> should PASS (no hard/soft findings)
-        assert verdict == "PASS"
+        # Off-spec output (no verdict, no findings) must not count as PASS
+        assert verdict == "FAIL"
         assert claim_table == []
-        assert findings == []
+        assert [f["type"] for f in findings] == ["GPT-2 parse error"]
 
     def test_partial_json(self):
         """Truncated JSON that extract_json cannot fix."""
@@ -413,8 +423,10 @@ class TestParseGpt2MarkdownWrapped:
         })
         raw = f"Here is the verification result:\n```json\n{inner}\n```"
         _, _, verdict, findings, _ = parse_gpt2(raw)
-        assert len(findings) == 1
-        assert verdict == "PASS"  # Only 1 soft -> PASS
+        assert findings[0]["type"] == "Overconfidence"
+        # Only 1 soft would PASS, but the explicit FAIL is honoured
+        assert verdict == "FAIL"
+        assert [f["type"] for f in findings[1:]] == ["Verifier verdict FAIL"]
 
 
 # ===================================================================

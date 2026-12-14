@@ -49,6 +49,16 @@ def extract_json_payload(raw: str) -> dict | list:
     - Preceding and trailing prose wrapping JSON objects or arrays
     - Truncated JSON streams by appending closing brackets/braces
     """
+    return extract_json_payload_checked(raw)[0]
+
+
+def extract_json_payload_checked(raw: str) -> tuple[dict | list, bool]:
+    """Like :func:`extract_json_payload`, and also report truncation repair.
+
+    Returns ``(payload, repaired)``. ``repaired`` is True when the text only
+    parsed after closing brackets were appended, i.e. the output was cut off.
+    Callers that must not trust partial output (the verifier) use this flag.
+    """
     cleaned = raw.strip()
 
     # Strip markdown code fences
@@ -72,7 +82,7 @@ def extract_json_payload(raw: str) -> dict | list:
     try:
         parsed = json.loads(cleaned)
         if isinstance(parsed, (dict, list)):
-            return parsed
+            return parsed, False
     except json.JSONDecodeError:
         pass
 
@@ -84,7 +94,7 @@ def extract_json_payload(raw: str) -> dict | list:
         try:
             result = json.loads(cleaned + suffix)
             if isinstance(result, (dict, list)):
-                return result
+                return result, True
         except json.JSONDecodeError:
             continue
 
