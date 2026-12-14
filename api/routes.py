@@ -324,13 +324,11 @@ def set_openai_config(cfg: OpenAIConfig):
 
 @router.get("/api/openai/config")
 def get_openai_config():
+    # Public route: report only whether a key is set, never any of its
+    # characters (a prefix or suffix narrows the key and identifies it).
     if not config.has_api_key():
         return {"key_set": False}
-    return {
-        "key_set": True,
-        "model": config.get_model(),
-        "key_preview": config.get_key_preview(),
-    }
+    return {"key_set": True, "model": config.get_model()}
 
 
 # ---- Tavily (web search) config ----
@@ -348,13 +346,10 @@ def set_tavily_config(cfg: TavilyConfig):
 
 @router.get("/api/tavily/config")
 def get_tavily_config():
+    # Public route: no key characters, as for /api/openai/config.
     if not config.has_tavily_key():
         return {"key_set": False, "enabled": False}
-    return {
-        "key_set": True,
-        "enabled": config.is_tavily_enabled(),
-        "key_preview": config.get_tavily_key_preview(),
-    }
+    return {"key_set": True, "enabled": config.is_tavily_enabled()}
 
 
 @router.post("/api/tavily/toggle", dependencies=[Depends(_require_admin)])

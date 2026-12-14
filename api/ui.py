@@ -2479,7 +2479,7 @@ async function lc() {
     const st = document.getElementById('ks');
     if (d.key_set) {
       dot.className = 'kd on';
-      st.textContent = d.key_preview + ' | ' + d.model;
+      st.textContent = 'Key set | ' + d.model;
       st.className = 'cfg-st ok';
     } else {
       dot.className = 'kd off';
