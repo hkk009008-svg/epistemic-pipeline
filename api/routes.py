@@ -516,7 +516,9 @@ def _stream_pipeline(req: PipelineRequest):
         if isinstance(e, PipelineError):
             yield json.dumps({"type": "error", "detail": e.detail, "status_code": e.status_code}) + "\n"
         else:
-            logger.exception("Unhandled error in sync streaming pipeline")
+            # Not inside an except block: pass the stored error explicitly,
+            # or the log would carry no traceback ("NoneType: None").
+            logger.error("Unhandled error in sync streaming pipeline", exc_info=e)
             yield json.dumps({"type": "error", "detail": "Internal server error", "status_code": 500}) + "\n"
     elif result_holder:
         yield json.dumps({"type": "result", "data": result_holder[0].model_dump()}) + "\n"
