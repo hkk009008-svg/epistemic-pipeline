@@ -20,7 +20,7 @@ from pipeline.models import (
 )
 from pipeline.prompts import DEFAULT_GPT1_SYSTEM, DEFAULT_GPT2_SYSTEM, DEFAULT_GPT3_SYSTEM, PROMPT_VERSION, build_augmentation
 from pipeline.sanitizer import route_prompt, sanitize_output
-from pipeline.helpers import PipelineError, call_llm, is_activation_phrase
+from pipeline.helpers import PipelineError, call_llm, escape_untrusted, is_activation_phrase
 from pipeline.verifier import parse_gpt2, _all_soft, recompute_verdict, build_gpt2_user_content, canonical_finding_type
 from pipeline.arbiter import parse_gpt3, apply_edits, apply_edits_by_id, guard_arbiter_decision
 from pipeline.convergence import should_continue_rewrite
@@ -405,7 +405,8 @@ def run_pipeline(
         # Augment GPT-2 to recognize the provided sources
         # Pass source snippets so GPT-2 can verify claims against them
         source_detail = "\n".join(
-            f'[{i}] "{s.title}" ({s.url})\n    <untrusted_evidence>{s.snippet[:300]}</untrusted_evidence>'
+            f'[{i}] "{escape_untrusted(s.title)}" ({escape_untrusted(s.url)})\n'
+            f'    <untrusted_evidence>{escape_untrusted(s.snippet[:300])}</untrusted_evidence>'
             for i, s in enumerate(search_sources, 1)
         )
         gpt2_system += (

@@ -7,6 +7,7 @@ Provides both synchronous and async LLM call paths:
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import re
 import threading
@@ -47,6 +48,16 @@ def is_activation_phrase(text: str) -> bool:
     """
     stripped = text.strip()
     return len(stripped) < 100 and _ACTIVATION_STATUS_RE.fullmatch(stripped) is not None
+
+
+def escape_untrusted(text: object) -> str:
+    """Escape external text before it is placed inside an <untrusted_evidence> block.
+
+    Angle brackets, ampersands and quotes are escaped so a source title, URL
+    or snippet cannot close the evidence tag (or an attribute) and smuggle
+    text outside the untrusted boundary of a system prompt.
+    """
+    return html.escape(str(text), quote=True)
 
 
 def extract_json_payload(raw: str) -> dict | list:
