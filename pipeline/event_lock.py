@@ -691,15 +691,22 @@ class WorktreeEventLock:
             return False, False
 
     def _check_and_evict_stale_tier3(self, lock_path: Path) -> bool:
-        """Inspects lockfile metadata and evicts if confirmed stale via atomic rename."""
+        """Inspects lockfile metadata and evicts if confirmed stale via atomic rename.
+
+        Eviction is compare-and-delete: only the exact record that was judged
+        stale (same bytes and mtime) is removed. If another contender evicted
+        it and took the lock in the meantime, the fresh lock is left alone (or
+        put back if it was already moved aside), so two holders never coexist.
+        """
         metadata = None
         is_stale = False
+        observed: tuple[bytes, int] | None = None
 
         try:
-            raw = lock_path.read_text(encoding="utf-8")
+            observed = self._read_lock_record(lock_path)
+            raw = observed[0].decode("utf-8")
             if not raw.strip():
-                mtime = lock_path.stat().st_mtime
-                if (time.time() - mtime) > 5.0:
+                if (time.time() - observed[1] / 1e9) > 5.0:
                     is_stale = True
             else:
                 metadata = json.loads(raw)
@@ -716,13 +723,12 @@ class WorktreeEventLock:
         except (FileNotFoundError, OSError):
             return False
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
-            try:
-                if (time.time() - lock_path.stat().st_mtime) > 5.0:
-                    is_stale = True
-            except OSError:
+            if observed is None:
                 return False
+            if (time.time() - observed[1] / 1e9) > 5.0:
+                is_stale = True
 
-        if not is_stale:
+        if not is_stale or observed is None:
             return False
 
         claim_path = lock_path.parent / f"{lock_path.name}.evict_claim"
@@ -740,7 +746,12 @@ class WorktreeEventLock:
             return False
 
         try:
-            if not lock_path.exists():
+            # Compare: the lock file must still hold the record judged stale. A
+            # contender may have evicted it and written its own live lock since.
+            try:
+                if self._read_lock_record(lock_path) != observed:
+                    return False
+            except OSError:
                 return False
 
             quarantine_name = (
@@ -763,6 +774,16 @@ class WorktreeEventLock:
                     return False
 
             if not renamed:
+                return False
+
+            # Delete only if what was moved aside is still the stale record; a
+            # live lock that replaced it in the last instant is put back.
+            try:
+                moved = self._read_lock_record(quarantine_path)
+            except OSError:
+                moved = None
+            if moved != observed:
+                self._restore_quarantined_lock(quarantine_path, lock_path)
                 return False
 
             for _ in range(25):
@@ -795,6 +816,33 @@ class WorktreeEventLock:
                     time.sleep(0.001)
                 except OSError:
                     break
+
+    @staticmethod
+    def _read_lock_record(path: Path) -> tuple[bytes, int]:
+        """Return a lock file's bytes and mtime (ns), read from one open handle."""
+        with open(path, "rb") as fh:
+            data = fh.read()
+            return data, os.fstat(fh.fileno()).st_mtime_ns
+
+    @staticmethod
+    def _restore_quarantined_lock(quarantine_path: Path, lock_path: Path) -> None:
+        """Put a live lock record that an eviction moved aside back, never overwriting."""
+        try:
+            os.link(str(quarantine_path), str(lock_path))  # fails if lock_path exists
+        except FileExistsError:
+            logger.warning("Tier 3 lock %s was re-created before a live record could be restored", lock_path)
+        except (AttributeError, NotImplementedError, OSError):
+            try:
+                if not lock_path.exists():
+                    os.rename(str(quarantine_path), str(lock_path))
+                    return
+            except OSError:
+                pass
+            logger.warning("Could not restore live Tier 3 lock record to %s", lock_path)
+        try:
+            quarantine_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     @staticmethod
     def _is_pid_alive(pid: int) -> bool:

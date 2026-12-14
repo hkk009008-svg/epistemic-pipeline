@@ -509,3 +509,98 @@ def test_lock_diagnostic_model_and_aliases(tmp_path: Path):
     assert "LockDiagnostic[LOCKED]" in summary
     assert "tier=temp_flock" in summary
     assert "pid=12345" in summary
+
+
+# ===========================================================================
+# Tier 3 stale-lock eviction must never produce two holders
+# ===========================================================================
+
+def _dead_tier3_record(target: Path) -> str:
+    return json.dumps({
+        "lock_id": "dead-holder",
+        "pid": 2**22 + 12345,
+        "hostname": socket.gethostname(),
+        "target_path": str(target.resolve()),
+        "acquired_at": time.time(),
+        "stale_timeout_seconds": 60.0,
+    })
+
+
+def test_tier3_eviction_race_does_not_grant_two_holders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """X judges a dead holder's lock stale; before X claims the eviction, Y evicts it and
+    acquires. X must not then evict Y's fresh lock and acquire as well."""
+    monkeypatch.setattr("pipeline.event_lock.fcntl", None)
+    x = WorktreeEventLock(tmp_path, timeout_seconds=0.3, stale_timeout_seconds=60.0)
+    y = WorktreeEventLock(tmp_path, timeout_seconds=0.3, stale_timeout_seconds=60.0)
+    lock_file = x._get_temp_lock_path(suffix=".atomic_lock")
+    lock_file.write_text(_dead_tier3_record(tmp_path), encoding="utf-8")
+
+    real_open = os.open
+    interleaved = {"done": False}
+
+    def hooked_open(path, flags, mode=0o777, *args, **kwargs):
+        if str(path).endswith(".evict_claim") and not interleaved["done"]:
+            interleaved["done"] = True
+            monkeypatch.setattr(os, "open", real_open)
+            try:
+                assert y.acquire() is True  # Y evicts the dead holder and takes the lock
+            finally:
+                monkeypatch.setattr(os, "open", hooked_open)
+        return real_open(path, flags, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", hooked_open)
+    try:
+        x_got = x.acquire()
+    finally:
+        monkeypatch.setattr(os, "open", real_open)
+
+    try:
+        assert interleaved["done"] is True
+        assert y.is_locked is True
+        assert x_got is False and x.is_locked is False
+        assert json.loads(lock_file.read_text(encoding="utf-8"))["lock_id"] == y._lock_id
+    finally:
+        x.release()
+        y.release()
+
+
+def test_tier3_eviction_puts_back_a_live_lock_swapped_in_before_rename(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """If a live lock replaces the stale record just before the quarantine rename,
+    the eviction restores it instead of deleting it."""
+    monkeypatch.setattr("pipeline.event_lock.fcntl", None)
+    x = WorktreeEventLock(tmp_path, timeout_seconds=0.3, stale_timeout_seconds=60.0)
+    lock_file = x._get_temp_lock_path(suffix=".atomic_lock")
+    lock_file.write_text(_dead_tier3_record(tmp_path), encoding="utf-8")
+    live_record = json.dumps({
+        "lock_id": "live-holder",
+        "pid": os.getpid(),
+        "hostname": socket.gethostname(),
+        "target_path": str(tmp_path.resolve()),
+        "acquired_at": time.time(),
+        "stale_timeout_seconds": 60.0,
+    })
+
+    real_rename = os.rename
+    swapped = {"done": False}
+
+    def hooked_rename(src, dst, *args, **kwargs):
+        if str(src) == str(lock_file) and ".stale." in str(dst) and not swapped["done"]:
+            swapped["done"] = True
+            # The stale holder's file disappears and a live holder creates a new one.
+            os.unlink(str(lock_file))
+            lock_file.write_text(live_record, encoding="utf-8")
+        return real_rename(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rename", hooked_rename)
+    try:
+        evicted = x._check_and_evict_stale_tier3(lock_file)
+    finally:
+        monkeypatch.setattr(os, "rename", real_rename)
+
+    try:
+        assert swapped["done"] is True
+        assert evicted is False
+        assert lock_file.read_text(encoding="utf-8") == live_record
+        assert not list(lock_file.parent.glob(f"{lock_file.name}.stale.*"))
+    finally:
+        lock_file.unlink(missing_ok=True)
