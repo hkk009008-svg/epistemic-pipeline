@@ -165,6 +165,8 @@ Grounded endpoints are disabled until a dedicated token is configured:
 ```bash
 KNOWLEDGE_ROOT=/absolute/path/to/private-knowledge
 KNOWLEDGE_API_TOKEN=replace-with-a-long-random-secret
+# Optional: enables POST /api/grounded/sync-folder for folders inside this path
+KNOWLEDGE_INGEST_ROOT=/absolute/server/path/to
 ```
 
 If `ADMIN_TOKEN` is unset, this knowledge token also protects configuration
@@ -208,7 +210,10 @@ the exact active representation is idempotent and does not append a duplicate
 revision.
 
 List active documents in the corpus (optionally filtered by logical folder) or
-bulk-sync `.md` / `.txt` UTF-8 files from a local server folder:
+bulk-sync `.md` / `.txt` UTF-8 files from a local server folder. Folder sync
+returns HTTP 503 until `KNOWLEDGE_INGEST_ROOT` names the one server directory
+that may be ingested; the requested folder must resolve (after symlinks and
+`..`) to that directory or a folder below it:
 
 ```bash
 curl "http://localhost:8000/api/grounded/documents?folder=personal/preferences" \

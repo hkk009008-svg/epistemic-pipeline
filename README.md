@@ -135,7 +135,7 @@ Runs a prompt through the async V5 verification pipeline and returns a `Pipeline
 | `GET` | `/api/feedback/summary` | Public | Aggregate feedback statistics |
 | `POST` | `/api/grounded/documents/{document_id}` | `KNOWLEDGE_API_TOKEN` | Upsert content-addressed UTF-8 document with compare-and-swap head check |
 | `GET` | `/api/grounded/documents` | `KNOWLEDGE_API_TOKEN` | List active grounded documents (optional `?folder=` filter) |
-| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a local folder into the grounded corpus |
+| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a server folder inside `KNOWLEDGE_INGEST_ROOT` into the grounded corpus (`503` until that root is set) |
 | `POST` | `/api/grounded/query` | `KNOWLEDGE_API_TOKEN` | Run fail-closed 3-role folder-grounded RAG verification |
 | `GET` | `/api/grounded/receipts/{run_id}` | `KNOWLEDGE_API_TOKEN` | Retrieve append-only metadata-only `grounded-run-receipt-v1` audit receipt |
 | `POST` | `/v2/pipeline` | Public (rate-limited) | V2 compatibility pipeline endpoint |
@@ -231,6 +231,7 @@ docker run -p 8000:8000 --env-file .env epistemic-pipeline
 | `ADMIN_TOKEN` | No | — | Bearer token protecting runtime config endpoints; when unset they accept only direct requests from the same machine |
 | `KNOWLEDGE_ROOT` | No | `knowledge_data` | Private storage root for folder-grounded RAG |
 | `KNOWLEDGE_API_TOKEN` | Grounded mode | — | Bearer token enabling & protecting `/api/grounded/*` |
+| `KNOWLEDGE_INGEST_ROOT` | For `sync-folder` | — | Only server directory `POST /api/grounded/sync-folder` may read; the route is disabled while unset |
 | `PORT` | No | `8000` | HTTP server port |
 | `RATE_LIMIT_PER_MINUTE` | No | `20` | Per-IP sliding-window requests per minute |
 | `PIPELINE_TIMEOUT` | No | `120` | Per-request pipeline timeout in seconds |

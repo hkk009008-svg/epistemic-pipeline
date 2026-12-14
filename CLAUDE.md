@@ -138,7 +138,7 @@ PipelineRequest
 | `GET` | `/api/feedback/summary` | Public | Aggregate feedback summary |
 | `POST` | `/api/grounded/documents/{document_id}` | `KNOWLEDGE_API_TOKEN` | Version and index a UTF-8 document (CAS head check) |
 | `GET` | `/api/grounded/documents` | `KNOWLEDGE_API_TOKEN` | List active corpus documents (`?folder=` optional) |
-| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Sync `.md`/`.txt` files from a local folder into the corpus |
+| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Sync `.md`/`.txt` files from a folder inside `KNOWLEDGE_INGEST_ROOT` into the corpus (`503` while unset) |
 | `POST` | `/api/grounded/query` | `KNOWLEDGE_API_TOKEN` | Execute fail-closed 3-role grounded RAG query |
 | `GET` | `/api/grounded/receipts/{run_id}` | `KNOWLEDGE_API_TOKEN` | Fetch append-only metadata-only run receipt |
 | `POST` | `/v2/pipeline` | Rate-limited | Legacy V2 synchronous pipeline endpoint |

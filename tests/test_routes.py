@@ -510,6 +510,8 @@ class TestGroundedEndpoints:
         source_dir.mkdir()
         (source_dir / "guide.md").write_text("Markdown user guide content for sync.", encoding="utf-8")
         (source_dir / "faq.txt").write_text("Frequently asked questions content.", encoding="utf-8")
+        # Folder sync is disabled until the operator names an ingest root.
+        monkeypatch.setenv("KNOWLEDGE_INGEST_ROOT", str(source_dir))
 
         r = client.post(
             "/api/grounded/sync-folder",

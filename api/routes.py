@@ -651,10 +651,34 @@ async def grounded_receipt_get(run_id: str):
     dependencies=[Depends(rate_limit_dependency), Depends(_require_grounded_access)],
 )
 async def grounded_folder_sync(req: GroundedFolderSyncRequest):
-    """Ingest a directory of documents into the grounded knowledge store."""
+    """Ingest a directory of documents into the grounded knowledge store.
+
+    The caller only names a folder. Which part of the server filesystem may be
+    read at all is the operator's decision (KNOWLEDGE_INGEST_ROOT); without it
+    the route stays disabled, so a token holder can never pick arbitrary
+    server directories. The store resolves symlinks and ``..`` before it
+    checks that the folder, and every file in it, is inside that root.
+    """
     store = KnowledgeStore(config.KNOWLEDGE_ROOT)
     try:
-        records = await asyncio.to_thread(store.sync_folder, req.folder_path, target_folder=req.target_folder)
+        ingest_root = store.allowed_root
+    except (OSError, RuntimeError):
+        ingest_root = None
+    if ingest_root is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Folder sync is disabled until KNOWLEDGE_INGEST_ROOT is set to "
+                "the server directory that may be ingested."
+            ),
+        )
+    try:
+        records = await asyncio.to_thread(
+            store.sync_folder,
+            req.folder_path,
+            target_folder=req.target_folder,
+            allowed_root=ingest_root,
+        )
         return [GroundedDocumentResponse.from_record(r) for r in records]
     except (KnowledgeStoreError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
