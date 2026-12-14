@@ -135,7 +135,7 @@ Runs a prompt through the async V5 verification pipeline and returns a `Pipeline
 | `GET` | `/api/feedback/summary` | Public | Aggregate feedback statistics |
 | `POST` | `/api/grounded/documents/{document_id}` | `KNOWLEDGE_API_TOKEN` | Upsert content-addressed UTF-8 document with compare-and-swap head check |
 | `GET` | `/api/grounded/documents` | `KNOWLEDGE_API_TOKEN` | List active grounded documents (optional `?folder=` filter) |
-| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a server folder inside `KNOWLEDGE_INGEST_ROOT` into the grounded corpus (`503` until that root is set) |
+| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a server folder inside `KNOWLEDGE_INGEST_ROOT` into the grounded corpus (`503` until that root is set; `"prune": true` also retires documents whose file is gone) |
 | `POST` | `/api/grounded/query` | `KNOWLEDGE_API_TOKEN` | Run fail-closed 3-role folder-grounded RAG verification |
 | `GET` | `/api/grounded/receipts/{run_id}` | `KNOWLEDGE_API_TOKEN` | Retrieve append-only metadata-only `grounded-run-receipt-v1` audit receipt |
 | `POST` | `/v2/pipeline` | Public (rate-limited) | V2 compatibility pipeline endpoint |

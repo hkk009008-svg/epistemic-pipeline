@@ -664,12 +664,18 @@ async def grounded_receipt_get(run_id: str):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+class _FolderSyncRequest(GroundedFolderSyncRequest):
+    """Folder sync body; ``prune`` also retires documents whose file is gone."""
+
+    prune: bool = False
+
+
 @router.post(
     "/api/grounded/sync-folder",
     response_model=list[GroundedDocumentResponse],
     dependencies=[Depends(rate_limit_dependency), Depends(_require_grounded_access)],
 )
-async def grounded_folder_sync(req: GroundedFolderSyncRequest):
+async def grounded_folder_sync(req: _FolderSyncRequest):
     """Ingest a directory of documents into the grounded knowledge store.
 
     The caller only names a folder. Which part of the server filesystem may be
@@ -677,6 +683,10 @@ async def grounded_folder_sync(req: GroundedFolderSyncRequest):
     the route stays disabled, so a token holder can never pick arbitrary
     server directories. The store resolves symlinks and ``..`` before it
     checks that the folder, and every file in it, is inside that root.
+
+    Re-syncing updates edited files. With ``"prune": true`` documents under
+    ``target_folder`` whose file is gone are retired from the corpus too; the
+    response lists the documents that are active after the sync.
     """
     store = KnowledgeStore(config.KNOWLEDGE_ROOT)
     try:
@@ -697,6 +707,7 @@ async def grounded_folder_sync(req: GroundedFolderSyncRequest):
             req.folder_path,
             target_folder=req.target_folder,
             allowed_root=ingest_root,
+            prune=req.prune,
         )
         return [GroundedDocumentResponse.from_record(r) for r in records]
     except (KnowledgeStoreError, ValueError) as exc:

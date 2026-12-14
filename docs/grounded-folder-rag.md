@@ -87,8 +87,9 @@ knowledge_data/
 The first version accepts UTF-8 text through JSON. PDF/OCR, spreadsheet, email,
 multimodal, file-watching, and auto-taxonomy ingestion are deliberately not in
 this slice because each adds a separate extraction-correctness problem.
-There is no deletion/retention API yet, so old immutable versions must be
-managed at the private-volume level when policy requires erasure.
+There is no deletion/retention API yet beyond retiring documents through a
+pruning folder sync, which keeps their history, so old immutable versions must
+be managed at the private-volume level when policy requires erasure.
 
 ## Immutable evidence packet
 
@@ -213,7 +214,17 @@ List active documents in the corpus (optionally filtered by logical folder) or
 bulk-sync `.md` / `.txt` UTF-8 files from a local server folder. Folder sync
 returns HTTP 503 until `KNOWLEDGE_INGEST_ROOT` names the one server directory
 that may be ingested; the requested folder must resolve (after symlinks and
-`..`) to that directory or a folder below it:
+`..`) to that directory or a folder below it. Re-running a sync records edited
+files as `content_update` revisions and leaves unchanged files alone. File and
+sub-folder names are mapped to ids by replacing characters other than letters,
+digits, `_` and `-` with `_` (`my notes/first idea.md` becomes
+`my_notes_first_idea_md` in `guides/my_notes`); two names that map to the same
+id refuse the whole sync with HTTP 400 before anything is written. Documents
+whose file was removed stay active unless the request sets `"prune": true`,
+which retires every document under `target_folder` that the folder no longer
+has (including documents uploaded by hand into that logical folder, so give a
+synced folder its own `target_folder`). Retired documents leave the active
+corpus and search index; their immutable history and source files are kept.
 
 ```bash
 curl "http://localhost:8000/api/grounded/documents?folder=personal/preferences" \

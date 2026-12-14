@@ -285,6 +285,22 @@ def _query_terms(query: str) -> tuple[list[str], bool]:
     # by the preferred path above.
     return capped_unique(raw_tokens)
 
+def _sync_identifier(raw: str) -> str:
+    """Map a file path or folder name from a synced directory to a store id.
+
+    Characters outside ``[A-Za-z0-9_-]`` become ``_`` (so ``"my notes"`` is
+    ``"my_notes"``), which keeps the ids of names that were already valid
+    unchanged. Leading ``_``/``-`` are dropped because ids must start with a
+    letter or digit. Names that are still too long, or empty, get a stable
+    hash suffix so repeated syncs map them to the same id.
+    """
+    candidate = re.sub(r"[^A-Za-z0-9_-]", "_", raw).lstrip("_-")
+    if candidate and len(candidate) <= 64:
+        return candidate
+    digest = _sha256_bytes(raw.encode("utf-8"))[:10]
+    return f"{candidate[:53] or 'item'}-{digest}"
+
+
 def _validate_identifier(value: str, label: str) -> str:
     if not _ID_RE.fullmatch(value or ""):
         raise ValueError(
@@ -923,7 +939,20 @@ class KnowledgeStore:
                         "revision_reason must be omitted when creating a document"
                     )
                 normalized_reason = "initial_create"
-                supersedes_revision_id = None
+                # A document retired by a pruning folder sync keeps its
+                # history. Re-creating it links to that history; it also keeps
+                # the new revision id distinct from an identical earlier root,
+                # which the append-only versions table would refuse.
+                previous = conn.execute(
+                    """
+                    SELECT revision_id FROM document_versions
+                    WHERE document_id = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT 1
+                    """,
+                    (document_id,),
+                ).fetchone()
+                supersedes_revision_id = previous["revision_id"] if previous else None
             else:
                 current_revision_id = current["active_revision_id"]
                 if not current_revision_id:
@@ -1551,8 +1580,21 @@ class KnowledgeStore:
         folder_path: str | Path,
         target_folder: str = "general",
         allowed_root: Path | str | None = None,
+        *,
+        prune: bool = False,
     ) -> list[DocumentRecord]:
-        """Ingest all readable text and markdown documents from a filesystem directory."""
+        """Ingest all readable text and markdown documents from a filesystem directory.
+
+        Re-running a sync updates edited files as ``content_update`` revisions
+        and leaves unchanged files idempotent. Every file is mapped and checked
+        before anything is written, so a bad name or a clash between two names
+        refuses the whole sync instead of leaving it half done. With
+        ``prune=True`` the sync also retires documents under ``target_folder``
+        whose file is gone; their history is kept. Pruning is opt-in because
+        documents uploaded by hand into the same logical folder would be
+        retired too.
+        """
+        target_folder = normalize_folder(target_folder)
         effective_allowed = (
             _normalize_resolved_path(Path(allowed_root).expanduser().resolve())
             if allowed_root is not None and str(allowed_root).strip() != ""
@@ -1617,26 +1659,109 @@ class KnowledgeStore:
 
         _collect_safe_files(path)
 
-        records = []
+        # Map and check every file before writing anything.
+        planned: list[tuple[str, str, str, str]] = []
+        source_by_id: dict[str, str] = {}
+        unreadable_ids: set[str] = set()
         for file in sorted(candidate_files):
+            rel_path = file.relative_to(path)
+            rel = rel_path.as_posix()
+            doc_id = _sync_identifier(rel)
             try:
                 content = file.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
+                # Still on disk: never prune it because of a read problem.
+                unreadable_ids.add(doc_id)
                 continue
             if not content.strip():
                 continue
-            rel = file.relative_to(path).as_posix()
-            doc_id = re.sub(r"[^A-Za-z0-9_-]", "_", rel)
-            title = file.stem.replace("_", " ").title()
-            subfolder = target_folder
-            if file.parent != path:
-                subfolder = f"{target_folder}/{file.parent.relative_to(path).as_posix()}"
-            rec = self.upsert_document(
-                document_id=doc_id,
-                folder=subfolder,
-                title=title,
-                content=content,
-                revision_reason=None,
+            if len(content) > MAX_DOCUMENT_CHARS:
+                raise ValueError(
+                    f"{rel} exceeds {MAX_DOCUMENT_CHARS} characters; nothing was synced."
+                )
+            if doc_id in source_by_id:
+                raise KnowledgeStoreError(
+                    f"{source_by_id[doc_id]!r} and {rel!r} both map to document id "
+                    f"{doc_id!r}; rename one of them. Nothing was synced."
+                )
+            source_by_id[doc_id] = rel
+            folder = normalize_folder(
+                "/".join([target_folder, *(_sync_identifier(p) for p in rel_path.parent.parts)])
             )
+            title = " ".join(file.stem.replace("_", " ").title().split()) or file.name
+            planned.append((doc_id, folder, title[:300], content))
+
+        def _in_target(folder: str) -> bool:
+            return folder == target_folder or folder.startswith(f"{target_folder}/")
+
+        existing = {record.document_id: record for record in self.list_documents()}
+        for doc_id, _folder, _title, _content in planned:
+            current = existing.get(doc_id)
+            if current is not None and not _in_target(current.folder):
+                raise KnowledgeStoreError(
+                    f"Document {doc_id!r} already exists in folder {current.folder!r}, "
+                    f"outside target folder {target_folder!r}; sync refused so it is "
+                    "not overwritten. Nothing was synced."
+                )
+
+        records = []
+        for doc_id, folder, title, content in planned:
+            current = existing.get(doc_id)
+            if current is None:
+                rec = self.upsert_document(doc_id, folder, title, content)
+            else:
+                changed = current.source_sha256 != _sha256_bytes(content.encode("utf-8"))
+                # Unchanged files return the active revision without checking
+                # these arguments, so a re-sync stays idempotent.
+                rec = self.upsert_document(
+                    doc_id,
+                    folder,
+                    title,
+                    content,
+                    expected_revision_id=current.revision_id,
+                    revision_reason="content_update" if changed else "metadata_update",
+                )
             records.append(rec)
+
+        if prune:
+            keep = set(source_by_id) | unreadable_ids
+            stale = {
+                record.document_id: record.revision_id
+                for record in existing.values()
+                if _in_target(record.folder) and record.document_id not in keep
+            }
+            self._retire_documents(stale)
         return records
+
+    def _retire_documents(self, expected: dict[str, str]) -> None:
+        """Remove documents from the active corpus and its search index.
+
+        Each document must still be at the given active revision; otherwise
+        nothing is retired. Immutable history in ``document_versions`` and the
+        content-addressed source files are kept, so this is not erasure.
+        """
+        if not expected:
+            return
+        conn = self._connect(create=False)
+        if conn is None:
+            return
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            for document_id, revision_id in sorted(expected.items()):
+                row = conn.execute(
+                    "SELECT active_revision_id FROM documents WHERE document_id = ?",
+                    (document_id,),
+                ).fetchone()
+                if row is None or row["active_revision_id"] != revision_id:
+                    raise DocumentVersionConflictError(
+                        f"document {document_id!r} changed during folder sync; "
+                        "nothing was retired"
+                    )
+                conn.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+                conn.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
