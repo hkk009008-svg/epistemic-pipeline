@@ -124,6 +124,66 @@ def _is_source_backed(
     return False
 
 
+# Phrases with which a verifier finding says "this statement carries no citation /
+# was not verified". Only findings of this kind can be answered by a source.
+# Judgements against the evidence ("fabricated", "contradicts", "not supported
+# by the source") are deliberately NOT listed: a source cannot dismiss those.
+_UNCITED_COMPLAINT_RE = re.compile(
+    r"(?i)\b(?:"
+    r"(?:without|lacks?|lacking|missing|(?:(?:with|has|have|had|gives?|provides?|cites?)\s+)?no)"
+    r"(?:\s+(?:a|an|any))?(?:\s+(?:supporting|cited|inline|reliable|verifiable))?"
+    r"\s+(?:citations?|evidence|sources?|proof|support|verification|references?|attribution)|"
+    r"(?:is|are|was|were)\s+not\s+(?:cited|sourced|referenced|attributed)|"
+    r"unbacked\s+citation|"
+    r"uncited|unsourced|unreferenced|unattributed|unverified"
+    r")\b"
+)
+
+_TRIPWIRE_CODE_RE = re.compile(r"\bT[1-7]\b")
+
+# Words a finding uses to talk *about* a statement. They carry no factual content,
+# so they are ignored when checking that the quoted statement is in the source.
+_FINDING_FRAME_WORDS = frozenset({
+    "claim", "claims", "claimed", "statement", "statements", "sentence",
+    "response", "answer", "draft", "text", "presented", "stated", "states",
+    "fact", "statistic", "figure",
+})
+
+
+def _is_uncited_complaint_backed(
+    detail: str,
+    source_keyword_sets: list[set[str]],
+    sources: list[SearchSource],
+) -> bool:
+    """True only for a "no citation / unverified" complaint about text one source fully contains.
+
+    Used by the finding filter in place of the overlap test :func:`_is_source_backed`.
+    A finding is answerable by a source only when it merely complains that a
+    statement is uncited or unverified, and everything else it says (every
+    keyword and every number) is found in a single source without a polarity
+    conflict. A finding that quotes the source while describing a different
+    problem (a contradiction, a wrong figure, an extra unsupported detail)
+    never qualifies.
+    """
+    if not _UNCITED_COMPLAINT_RE.search(detail):
+        return False
+    claim_text = _TRIPWIRE_CODE_RE.sub(" ", _UNCITED_COMPLAINT_RE.sub(" ", detail))
+    claim_kw = _extract_keywords(claim_text) - _FINDING_FRAME_WORDS
+    if len(claim_kw) < _MIN_KEYWORDS:
+        return False
+    claim_nums = _extract_numbers(claim_text)
+    for i, src_kw in enumerate(source_keyword_sets):
+        if not 0 <= i < len(sources) or not claim_kw <= src_kw:
+            continue
+        src_text = f"{sources[i].title} {sources[i].snippet}"
+        if not claim_nums <= _extract_numbers(src_text):
+            continue
+        if has_polarity_mismatch(claim_text, src_text):
+            continue
+        return True
+    return False
+
+
 def build_source_keyword_sets(sources: list[SearchSource]) -> list[set[str]]:
     """Pre-compute keyword sets from sources (call once, pass to both functions).
 
@@ -250,13 +310,20 @@ def filter_findings_with_sources(
     source_keyword_sets: list[set[str]] | None = None,
     nli_claims: list[dict] | None = None,
 ) -> list[dict]:
-    """Remove T1/T7 findings whose detail text is supported by search sources.
+    """Remove T1/T7 "uncited / unverified" findings about statements a source contains.
 
     Returns a new list of findings (leaves originals unchanged).
     Only removes findings of overridable types (T1, T7, etc.).
 
-    Uses the same keyword threshold as recategorize_with_sources so a finding
-    is not dropped while its claim stays Unsupported.
+    A finding is removed only when it is a missing-citation complaint and the
+    statement it quotes is fully contained in one source (keywords, numbers,
+    polarity). Overlap between the finding's description and a source is not
+    enough: a finding that quotes the source to explain a contradiction or a
+    wrong figure is kept, so a hard finding cannot be dismissed by its wording.
+
+    Every keyword of the quoted statement must be in the source, which is at
+    least as strict as the keyword threshold recategorize_with_sources uses,
+    so a finding is not dropped while its claim stays Unsupported.
 
     Pass pre-computed *source_keyword_sets* to avoid redundant extraction
     when calling both recategorize_with_sources and filter_findings_with_sources.
@@ -266,8 +333,6 @@ def filter_findings_with_sources(
 
     if source_keyword_sets is None:
         source_keyword_sets = build_source_keyword_sets(sources)
-
-    threshold = _keyword_threshold(nli_claims)
 
     result = []
     for f in findings:
@@ -279,9 +344,12 @@ def filter_findings_with_sources(
             result.append(f)
             continue
 
-        # Check if the finding's detail text matches source content
-        if _is_source_backed(detail, source_keyword_sets, threshold, sources=sources):
-            continue  # Drop this finding — it's about source-backed content
+        # Drop only a missing-citation complaint about content a source fully
+        # contains. Text overlap alone never dismisses a finding.
+        if isinstance(detail, str) and _is_uncited_complaint_backed(
+            detail, source_keyword_sets, sources
+        ):
+            continue
 
         result.append(f)
 
