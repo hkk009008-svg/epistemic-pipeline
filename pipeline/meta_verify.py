@@ -8,6 +8,35 @@ suspicious PASS verdicts that warrant re-verification or confidence downgrade.
 """
 from __future__ import annotations
 
+import re
+
+# Markers showing that a claim was already qualified (hedged) in the answer.
+_HEDGING_MARKERS = (
+    "may ", "might ", "could ", "possibly ", "it is unclear",
+    "unknown", "approximately", "estimated", "reportedly",
+)
+
+# Text a finding quotes from the answer: double quotes, curly double quotes,
+# or single quotes that are not apostrophes inside a word.
+_QUOTED_SPAN_RE = re.compile(
+    r'"([^"]+)"'
+    r"|\u201c([^\u201d]+)\u201d"
+    r"|(?<!\w)'([^']+)'(?!\w)"
+)
+
+
+def _quoted_answer_is_hedged(detail: str) -> bool:
+    """True when text that a finding quotes from the answer carries a hedge.
+
+    Only quoted spans count. Hedging words in the critic's own description
+    ("this might mislead", "the mechanism is unknown") say nothing about
+    whether the answer was hedged and must never soften or drop a finding.
+    """
+    for match in _QUOTED_SPAN_RE.finditer(detail or ""):
+        span = next(g for g in match.groups() if g is not None).lower() + " "
+        if any(marker in span for marker in _HEDGING_MARKERS):
+            return True
+    return False
 
 
 def is_high_stakes(flags: dict) -> bool:
@@ -184,14 +213,13 @@ def meta_verify_fail(
     dropped_count = 0
 
     for f in findings:
-        detail = f.get("detail", "").lower()
         ftype = f.get("type", "")
         severity = f.get("severity", "")
 
-        # Check if finding targets hedged/qualified language
-        hedging_markers = ["may ", "might ", "could ", "possibly ", "it is unclear",
-                           "unknown", "approximately", "estimated", "reportedly"]
-        is_hedged = any(marker in detail for marker in hedging_markers)
+        # Check if the finding targets hedged/qualified language in the answer.
+        # Only the answer text the finding quotes is checked, never the
+        # critic's own wording.
+        is_hedged = _quoted_answer_is_hedged(str(f.get("detail", "")))
 
         # T4 (missing qualifier) on already-hedged text is a false FAIL
         if ftype in ("T4", "Missing qualifier") and is_hedged:
