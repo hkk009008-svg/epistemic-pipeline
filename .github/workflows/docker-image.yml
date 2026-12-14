@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ "main" ]
 
+# Both jobs only check out, install, lint, test and build an image locally
+# (nothing is pushed), so the token needs read access to the code only.
+permissions:
+  contents: read
+
 jobs:
 
   test:
