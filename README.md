@@ -122,7 +122,7 @@ Runs a prompt through the async V5 verification pipeline and returns a `Pipeline
 | `GET` | `/api/nli/status` | Public | NLI mode and entailment/contradiction thresholds |
 | `GET` | `/api/rate-limit` | Public | Caller IP sliding-window rate-limit quota |
 | `POST` | `/api/pipeline` | Public (rate-limited) | Main async V5 verification pipeline (JSON or NDJSON) |
-| `POST` | `/api/stress` | Public (rate-limited) | 100-prompt streaming NDJSON stress harness & PSS scorer |
+| `POST` | `/api/stress` | Admin (rate-limited) | 100-prompt streaming NDJSON stress harness & PSS scorer (body capped at 4 KB) |
 | `POST` | `/api/openai/config` | Admin | Set runtime OpenAI API key and default model |
 | `GET` | `/api/openai/config` | Public | Get OpenAI config status (API key redacted) |
 | `POST` | `/api/tavily/config` | Admin | Set runtime Tavily web search API key |
@@ -213,6 +213,7 @@ See [benchmarks/README.md](benchmarks/README.md) and [benchmarks/reports/LIMIT_R
 ```bash
 railway up
 ```
+Set `TRUSTED_PROXY_DEPTH=1` (Railway's proxy) so the rate limit applies per client, and `ADMIN_TOKEN` so the config and stress endpoints can be used remotely.
 
 ### Docker
 ```bash
@@ -234,6 +235,7 @@ docker run -p 8000:8000 --env-file .env epistemic-pipeline
 | `KNOWLEDGE_INGEST_ROOT` | For `sync-folder` | — | Only server directory `POST /api/grounded/sync-folder` may read; the route is disabled while unset |
 | `PORT` | No | `8000` | HTTP server port |
 | `RATE_LIMIT_PER_MINUTE` | No | `20` | Per-IP sliding-window requests per minute |
+| `TRUSTED_PROXY_DEPTH` | Behind a proxy | `0` | Reverse proxies in front of the service (Railway: `1`; CDN + Railway: `2`). `0` ignores `X-Forwarded-For` and limits by socket address, so behind a proxy all clients would share one limit |
 | `PIPELINE_TIMEOUT` | No | `120` | Per-request pipeline timeout in seconds |
 | `BEST_OF_N` | No | `1` | Candidate sampling count (`1` = disabled, `2+` = enabled) |
 | `NLI_SERVICE_URL` | No | — | Optional remote NLI microservice endpoint |

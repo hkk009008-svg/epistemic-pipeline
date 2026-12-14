@@ -125,7 +125,7 @@ PipelineRequest
 | `GET` | `/api/nli/status` | Public | NLI availability, mode, and thresholds |
 | `GET` | `/api/rate-limit` | Public | Per-IP sliding-window rate-limit status |
 | `POST` | `/api/pipeline` | Rate-limited | Main V5 async pipeline (`stream: false` JSON or `stream: true` NDJSON) |
-| `POST` | `/api/stress` | Rate-limited | Streaming NDJSON stress test runner against `tests.json` |
+| `POST` | `/api/stress` | Admin + rate-limited | Streaming NDJSON stress test runner against `tests.json` (body capped at 4 KB) |
 | `POST` | `/api/openai/config` | Admin | Set global OpenAI API key/model at runtime |
 | `GET` | `/api/openai/config` | Public | Get global OpenAI config (key redacted) |
 | `POST` | `/api/tavily/config` | Admin | Set Tavily API key at runtime |

@@ -39,7 +39,8 @@ If you discover a security vulnerability, **do not open a public issue**. Instea
 - CORS is disabled by default (same-origin only); configurable via `ALLOWED_ORIGINS`.
 - Security headers are set on all responses: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1; mode=block`, `Referrer-Policy: strict-origin-when-cross-origin`.
 - HSTS (`Strict-Transport-Security`) is enabled when `FORCE_HTTPS=true`.
-- Per-IP sliding-window rate limiter (`RATE_LIMIT_PER_MINUTE`, default `20` req/min, using rightmost proxy-appended `X-Forwarded-For` IP) protects pipeline, grounded, and stress endpoints.
+- Per-IP sliding-window rate limiter (`RATE_LIMIT_PER_MINUTE`, default `20` req/min) protects pipeline, grounded, and stress endpoints. It keys on the socket peer address; `X-Forwarded-For` is used only when `TRUSTED_PROXY_DEPTH` is set to the number of trusted proxies (then the entry that many places from the right, which the proxy appended, is used).
+- `POST /api/stress` (up to 100 pipelines per call) requires the same operator access as the admin configuration endpoints and refuses request bodies over 4 KB with HTTP `413`.
 
 ### Supply Chain & Static Analysis
 - Dependabot is configured for weekly `pip` and `github-actions` updates.
@@ -54,3 +55,4 @@ If you discover a security vulnerability, **do not open a public issue**. Instea
 - [ ] Review `ALLOWED_BASE_URLS` if using custom OpenAI-compatible endpoints
 - [ ] Ensure `ALLOW_PROMPT_OVERRIDE` is unset or `false`
 - [ ] Run behind a trusted reverse proxy (Railway, nginx, Cloudflare) for TLS termination
+- [ ] Set `TRUSTED_PROXY_DEPTH` to the number of proxies in front of the service (Railway: `1`)

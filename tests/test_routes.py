@@ -5,9 +5,13 @@ and security headers without making any LLM calls.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+
+import pytest
 from fastapi.testclient import TestClient
 
 import config
+from api import rate_limit
 from app import app
 
 # These tests act as the operator on the machine running the service: with no
@@ -19,6 +23,16 @@ client = TestClient(
     base_url="http://localhost:8000",
     client=("127.0.0.1", 50000),
 )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit_window(monkeypatch):
+    """Give each test its own limiter state.
+
+    The limiter no longer trusts X-Forwarded-For by default (TRUSTED_PROXY_DEPTH=0),
+    so the per-test X-Forwarded-For values below no longer give separate buckets.
+    """
+    monkeypatch.setattr(rate_limit, "_requests", defaultdict(list))
 
 
 # ===================================================================

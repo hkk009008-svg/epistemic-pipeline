@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.routing import APIRoute
 
 import config
 from api.rate_limit import get_rate_limit_info, rate_limit_dependency
@@ -233,7 +234,11 @@ def _require_admin(request: Request):
     if not hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(
             status_code=401,
-            detail="Unauthorized — invalid or missing control-plane token.",
+            detail=(
+                "Unauthorized — invalid or missing control-plane token. Send "
+                "'Authorization: Bearer <ADMIN_TOKEN>' (or <KNOWLEDGE_API_TOKEN> "
+                "when ADMIN_TOKEN is not set)."
+            ),
         )
 
 
@@ -778,9 +783,58 @@ def rate_limit_info(request: Request):
 
 # ---- Stress test ----
 
-@router.post("/api/stress", dependencies=[Depends(rate_limit_dependency)])
+# A stress request is a handful of small fields; anything bigger is refused
+# before it is buffered.
+_STRESS_MAX_BODY_BYTES = 4_096
+
+
+class _CappedBodyRoute(APIRoute):
+    """APIRoute that refuses request bodies larger than ``max_body_bytes``.
+
+    FastAPI buffers the whole body before dependencies run, so the cap wraps
+    the ASGI receive channel itself (declared Content-Length and streamed
+    chunks alike). This works on every FastAPI version requirements.txt allows.
+    """
+
+    max_body_bytes = _STRESS_MAX_BODY_BYTES
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        limit = self.max_body_bytes
+
+        async def capped_handler(request: Request):
+            too_large = HTTPException(
+                status_code=413,
+                detail=f"Request body too large (limit {limit} bytes).",
+            )
+            declared = request.headers.get("content-length", "").strip()
+            if declared.isdigit() and int(declared) > limit:
+                raise too_large
+            received = 0
+            receive = request.receive
+
+            async def limited_receive():
+                nonlocal received
+                message = await receive()
+                if message.get("type") == "http.request":
+                    received += len(message.get("body", b""))
+                    if received > limit:
+                        raise too_large
+                return message
+
+            return await handler(Request(request.scope, limited_receive))
+
+        return capped_handler
+
+
 def stress_endpoint(req: StressRequest):
-    """Run stress harness inline -- returns streaming NDJSON progress + final score."""
+    """Run stress harness inline -- returns streaming NDJSON progress + final score.
+
+    Each call can start up to 100 full pipelines, so it needs the same operator
+    access as the config routes (ADMIN_TOKEN, or a direct local request when no
+    token is set). The operator check runs before the rate limiter so refused
+    callers cannot use up the operator's quota.
+    """
     if not config.has_api_key():
         raise HTTPException(status_code=400, detail="Set your OpenAI API key first.")
 
@@ -813,3 +867,12 @@ def stress_endpoint(req: StressRequest):
         generate_stress_results(tests, tier=tier, start_index=start_index),
         media_type="application/x-ndjson",
     )
+
+
+router.add_api_route(
+    "/api/stress",
+    stress_endpoint,
+    methods=["POST"],
+    dependencies=[Depends(_require_admin), Depends(rate_limit_dependency)],
+    route_class_override=_CappedBodyRoute,
+)
