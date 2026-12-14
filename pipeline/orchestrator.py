@@ -20,7 +20,7 @@ from pipeline.models import (
 )
 from pipeline.prompts import DEFAULT_GPT1_SYSTEM, DEFAULT_GPT2_SYSTEM, DEFAULT_GPT3_SYSTEM, PROMPT_VERSION, build_augmentation
 from pipeline.sanitizer import route_prompt, sanitize_output
-from pipeline.helpers import PipelineError, call_llm, is_activation_phrase
+from pipeline.helpers import PipelineError, call_llm, escape_untrusted, is_activation_phrase
 from pipeline.verifier import parse_gpt2, _all_soft, recompute_verdict, build_gpt2_user_content, canonical_finding_type
 from pipeline.arbiter import parse_gpt3, apply_edits, apply_edits_by_id, guard_arbiter_decision
 from pipeline.convergence import should_continue_rewrite
@@ -79,8 +79,33 @@ def clean_for_display(text: str) -> str:
     return text.strip()
 
 
+_CURRENT_EVENTS_NOTE = (
+    "\n\n---\n"
+    "Note: This response is based on training data that may be outdated. "
+    "For verified current information, enable Tavily web search in Settings."
+)
+
+
+def _add_current_events_note(text: str, flags: Optional[dict], search_performed: bool) -> str:
+    """Append the no-web-search disclosure to a current-events answer (once)."""
+    if (flags or {}).get("current_events") and not search_performed and text:
+        if _CURRENT_EVENTS_NOTE.strip() not in text:
+            return text + _CURRENT_EVENTS_NOTE
+    return text
+
+
 def _finalize_response(**kwargs) -> PipelineResponse:
-    """Build a PipelineResponse and strip sanitizer markers from user-facing text."""
+    """Build a PipelineResponse and strip sanitizer markers from user-facing text.
+
+    A verified (PASS, not bypassed) current-events answer produced without web
+    search gets the training-data disclosure note appended.
+    """
+    if kwargs.get("final_verdict") == "PASS" and not kwargs.get("bypassed"):
+        kwargs["final_result"] = _add_current_events_note(
+            kwargs.get("final_result", ""),
+            kwargs.get("prompt_flags"),
+            kwargs.get("search_performed", False),
+        )
     final_result = kwargs.get("final_result")
     if final_result:
         kwargs["final_result"] = clean_for_display(final_result)
@@ -405,7 +430,8 @@ def run_pipeline(
         # Augment GPT-2 to recognize the provided sources
         # Pass source snippets so GPT-2 can verify claims against them
         source_detail = "\n".join(
-            f'[{i}] "{s.title}" ({s.url})\n    <untrusted_evidence>{s.snippet[:300]}</untrusted_evidence>'
+            f'[{i}] "{escape_untrusted(s.title)}" ({escape_untrusted(s.url)})\n'
+            f'    <untrusted_evidence>{escape_untrusted(s.snippet[:300])}</untrusted_evidence>'
             for i, s in enumerate(search_sources, 1)
         )
         gpt2_system += (
@@ -478,37 +504,11 @@ def run_pipeline(
     metrics.end_stage(gpt1_sm)
     _emit_stage_complete(emit, "gpt1")
 
-    # ---- Current-events fast path (no Tavily) ----
-    # If the query is about current events and we have no web search to ground it,
-    # GPT-1 was already instructed to frame everything as Unknown(Actionable).
-    # Sanitize and return directly — skip GPT-2/GPT-3 (they would FAIL the stale
-    # data and the rewrite loop adds 3 more API calls for the same result).
-    if flags.get("current_events") and not search_performed:
-        fast_output = sanitize_output(gpt1_output, flags, tier=tier)
-        fast_output += (
-            "\n\n---\n"
-            "Note: This response is based on training data that may be outdated. "
-            "For verified current information, enable Tavily web search in Settings."
-        )
-        metrics.final_verdict = "PASS"
-        metrics.confidence_label = "Low"
-        metrics.bypassed = False
-        metrics.finish()
-        record_run(metrics)
-        return _finalize_response(
-            prompt_version=PROMPT_VERSION, tier=tier, output_format=output_format,
-            gpt1_input=req.prompt, gpt1_output=gpt1_output, bypassed=False,
-            gpt2_raw="(current-events fast path — no web search available)",
-            claim_table=[], violations=[], gpt2_verdict="PASS",
-            final_verdict="PASS", final_result=fast_output,
-            prompt_flags=flags, sanitizer_applied=True,
-            confidence=ConfidenceBreakdown(
-                observed_pct=0, inference_pct=0, hypothesis_pct=0,
-                unsupported_pct=0, user_provided_pct=0,
-                total_claims=0, confidence_label="Low",
-            ),
-            **empty_response, **search_kwargs,
-        )
+    # Current-events questions without web search are verified like any other
+    # answer: GPT-1 was told to frame time-sensitive claims as Unknown(Actionable)
+    # and GPT-2 was told how to judge that (see build_augmentation). A verified
+    # PASS gets the training-data note in _finalize_response; a FAIL returns the
+    # "enable web search" message from _fail_message.
 
     # ---- Activation bypass ----
     if is_activation_phrase(gpt1_output):
@@ -783,10 +783,10 @@ def run_pipeline(
         )
 
     # ---- Decision: ALLOW_AS_UNKNOWN_ONLY ----
-    # The arbiter has already adjudicated — trust its decision.
-    # Rewrite to Unknown framing, sanitize, and pass without re-verifying.
-    # Re-verification was causing infinite FAIL loops on current-events queries
-    # because GPT-2 kept over-flagging even properly Unknown-framed responses.
+    # Rewrite to Unknown framing, sanitize, and verify the rewrite ONCE with
+    # GPT-2 (no loop, so no repeated FAIL cycles). The rewrite is new text the
+    # verifier has not seen; it passes only if GPT-2 passes it, otherwise the
+    # request fails closed.
     if arbiter_decision == "ALLOW_AS_UNKNOWN_ONLY":
         rewrite_prompt = (
             f"You previously produced this response:\n\n---\n{sanitized_output}\n---\n\n"
@@ -803,17 +803,24 @@ def run_pipeline(
         # Sanitize the rewrite (strip stale dates, banned evidence, etc.)
         rewrite_output = sanitize_output(rewrite_output, flags, tier=tier)
 
-        # Append a note if current-events without search
-        if flags.get("current_events") and not search_performed:
-            rewrite_output += (
-                "\n\n---\nNote: This response is based on training data that may be outdated. "
-                "For verified current information, enable Tavily web search in Settings."
-            )
+        # Verify the rewrite before it can pass
+        re_gpt2_user = build_gpt2_user_content(req.prompt, rewrite_output)
+        re_gpt2_raw = call_llm(gpt2_cfg, gpt2_system, re_gpt2_user, expect_json=True)
+        re_ct, re_viol, re_verdict, re_findings, re_reasoning = parse_gpt2(re_gpt2_raw, flags=flags, tier=tier)
+        if search_sources:
+            re_ct = recategorize_with_sources(re_ct, search_sources, _src_kw_sets, nli_claims=atomic_claims or None)
+            re_findings = filter_findings_with_sources(re_findings, search_sources, _src_kw_sets, nli_claims=atomic_claims or None)
+            re_viol = [f["type"] for f in re_findings]
+            re_verdict = recompute_verdict(re_findings, tier=tier)
+        unknown_passed = re_verdict == "PASS"
 
-        metrics.final_verdict = "PASS"
+        # Append a note if current-events without search (after verification)
+        rewrite_output = _add_current_events_note(rewrite_output, flags, search_performed)
+
+        metrics.final_verdict = "PASS" if unknown_passed else "FAIL"
         metrics.confidence_label = "Low"
         metrics.rewrite_loops = 1
-        metrics.convergence_outcome = "arbiter_unknown"
+        metrics.convergence_outcome = "arbiter_unknown" if unknown_passed else "fallback"
         metrics.finish()
         record_run(metrics)
         return _finalize_response(
@@ -825,10 +832,11 @@ def run_pipeline(
             arbiter_rationale=arbiter_rationale, arbiter_edits=arbiter_edits,
             arbiter_policy_notes=arbiter_policy_notes, arbiter_raw=gpt3_raw,
             rewrite_occurred=True, rewrite_output=rewrite_output,
-            rewrite_gpt2_raw="(arbiter-trusted)", rewrite_claim_table=[],
-            rewrite_violations=[], rewrite_verdict="PASS",
-            final_verdict="PASS",
-            final_result=rewrite_output,
+            rewrite_gpt2_raw=re_gpt2_raw, rewrite_claim_table=re_ct,
+            rewrite_violations=re_viol, rewrite_verdict=re_verdict,
+            rewrite_reasoning=re_reasoning,
+            final_verdict="PASS" if unknown_passed else "FAIL",
+            final_result=rewrite_output if unknown_passed else _fail_message(flags, search_performed),
             prompt_flags=flags, sanitizer_applied=True,
             confidence=ConfidenceBreakdown(
                 observed_pct=0, inference_pct=0, hypothesis_pct=0,

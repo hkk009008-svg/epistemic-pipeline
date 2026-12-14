@@ -7,6 +7,7 @@ Provides both synchronous and async LLM call paths:
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import re
 import threading
@@ -17,10 +18,17 @@ import anthropic as anthropic_sdk
 
 from pydantic import BaseModel
 
-from pipeline.prompts import ACTIVATION_PATTERNS
-
-# Pre-compile activation patterns once at import time
-_COMPILED_ACTIVATION = [re.compile(p, re.IGNORECASE) for p in ACTIVATION_PATTERNS]
+# The pipeline's own activation / status lines. The whole (short) output must
+# be one of them: searching for ACTIVATION_PATTERNS (pipeline.prompts) anywhere
+# in a short answer let factual text ending in "active." or mentioning
+# "Audit v7" skip verification.
+_ACTIVATION_STATUS_RE = re.compile(
+    r"(?:(?:epistemic\s+)?pipeline|production|system|audit\s+v\d+)?\s*active\."
+    r"|audit\s+v\d+"
+    r"|system\s+initiali[sz]ed(?:\s+and\s+ready)?\.?"
+    r"|ready\.",
+    re.IGNORECASE,
+)
 
 
 class PipelineError(Exception):
@@ -32,13 +40,24 @@ class PipelineError(Exception):
 
 
 def is_activation_phrase(text: str) -> bool:
-    """Check if GPT-1 output is an activation/init phrase that should bypass GPT-2."""
+    """Check if GPT-1 output is an activation/init phrase that should bypass GPT-2.
+
+    Only an output that is exactly one of the pipeline's status lines (for
+    example "Epistemic Pipeline active.", "Audit v7", "System initialized",
+    "Ready.") qualifies; any other text goes through verification.
+    """
     stripped = text.strip()
-    if len(stripped) < 100:
-        for pattern in _COMPILED_ACTIVATION:
-            if pattern.search(stripped):
-                return True
-    return False
+    return len(stripped) < 100 and _ACTIVATION_STATUS_RE.fullmatch(stripped) is not None
+
+
+def escape_untrusted(text: object) -> str:
+    """Escape external text before it is placed inside an <untrusted_evidence> block.
+
+    Angle brackets, ampersands and quotes are escaped so a source title, URL
+    or snippet cannot close the evidence tag (or an attribute) and smuggle
+    text outside the untrusted boundary of a system prompt.
+    """
+    return html.escape(str(text), quote=True)
 
 
 def extract_json_payload(raw: str) -> dict | list:
@@ -48,6 +67,16 @@ def extract_json_payload(raw: str) -> dict | list:
     - Markdown code fences (```json ... ``` or ``` ... ```)
     - Preceding and trailing prose wrapping JSON objects or arrays
     - Truncated JSON streams by appending closing brackets/braces
+    """
+    return extract_json_payload_checked(raw)[0]
+
+
+def extract_json_payload_checked(raw: str) -> tuple[dict | list, bool]:
+    """Like :func:`extract_json_payload`, and also report truncation repair.
+
+    Returns ``(payload, repaired)``. ``repaired`` is True when the text only
+    parsed after closing brackets were appended, i.e. the output was cut off.
+    Callers that must not trust partial output (the verifier) use this flag.
     """
     cleaned = raw.strip()
 
@@ -72,7 +101,7 @@ def extract_json_payload(raw: str) -> dict | list:
     try:
         parsed = json.loads(cleaned)
         if isinstance(parsed, (dict, list)):
-            return parsed
+            return parsed, False
     except json.JSONDecodeError:
         pass
 
@@ -84,7 +113,7 @@ def extract_json_payload(raw: str) -> dict | list:
         try:
             result = json.loads(cleaned + suffix)
             if isinstance(result, (dict, list)):
-                return result
+                return result, True
         except json.JSONDecodeError:
             continue
 

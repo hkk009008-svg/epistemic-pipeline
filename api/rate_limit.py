@@ -19,10 +19,12 @@ _CLEANUP_INTERVAL = 60.0
 _last_cleanup: float = 0.0
 
 # Number of trusted reverse proxies between the client and this server.
-# With depth=1 (default: single proxy like Railway), we take the last
+# With depth=0 (default: no trusted proxy) X-Forwarded-For is ignored and the
+# socket peer address is used, because any client can send that header.
+# With depth=1 (single proxy like Railway), we take the last
 # X-Forwarded-For entry. With depth=2 (e.g. Cloudflare → Railway),
 # we take the second-to-last entry.
-_TRUSTED_PROXY_DEPTH = int(os.getenv("TRUSTED_PROXY_DEPTH", "1"))
+_TRUSTED_PROXY_DEPTH = int(os.getenv("TRUSTED_PROXY_DEPTH", "0"))
 
 
 def _cleanup_expired(now: float, window: float) -> None:
@@ -48,11 +50,12 @@ def _extract_client_ip(request: Request) -> str:
 
     TRUSTED_PROXY_DEPTH controls how many proxy-appended entries to skip
     from the right:
-    - depth=1 (default, single proxy): take [-1] (the proxy-appended IP)
+    - depth=0 (default, no trusted proxy): ignore the header, use the peer
+    - depth=1 (single proxy): take [-1] (the proxy-appended IP)
     - depth=2 (CDN + proxy): take [-2] (CDN-appended IP, skipping proxy)
     """
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
+    if forwarded and _TRUSTED_PROXY_DEPTH >= 1:
         parts = [p.strip() for p in forwarded.split(",") if p.strip()]
         if not parts:
             return request.client.host if request.client else "unknown"
@@ -98,13 +101,18 @@ def rate_limit_dependency(request: Request) -> None:
         _requests[ip] = [t for t in timestamps if t > cutoff]
 
         if len(_requests[ip]) >= limit:
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    f"Rate limit exceeded: {limit} requests per minute. "
-                    "Please wait before making another request."
-                ),
+            detail = (
+                f"Rate limit exceeded: {limit} requests per minute. "
+                "Please wait before making another request."
             )
+            if _TRUSTED_PROXY_DEPTH < 1 and "x-forwarded-for" in request.headers:
+                # Behind a proxy every caller shares the proxy's address.
+                detail += (
+                    " If this service runs behind a reverse proxy, set "
+                    "TRUSTED_PROXY_DEPTH to the number of proxies in front of it "
+                    "so each client is limited separately."
+                )
+            raise HTTPException(status_code=429, detail=detail)
 
         _requests[ip].append(now)
 

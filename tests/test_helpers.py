@@ -251,7 +251,8 @@ class TestIsActivationPhraseLengthGuard:
         padding = "x" * (99 - len(base))
         text = padding + base
         assert len(text.strip()) == 99
-        assert is_activation_phrase(text) is True
+        # Short text that merely ends with a status line is not a status line.
+        assert is_activation_phrase(text) is False
 
 
 class TestIsActivationPhrasePatternDetails:
