@@ -17,10 +17,17 @@ import anthropic as anthropic_sdk
 
 from pydantic import BaseModel
 
-from pipeline.prompts import ACTIVATION_PATTERNS
-
-# Pre-compile activation patterns once at import time
-_COMPILED_ACTIVATION = [re.compile(p, re.IGNORECASE) for p in ACTIVATION_PATTERNS]
+# The pipeline's own activation / status lines. The whole (short) output must
+# be one of them: searching for ACTIVATION_PATTERNS (pipeline.prompts) anywhere
+# in a short answer let factual text ending in "active." or mentioning
+# "Audit v7" skip verification.
+_ACTIVATION_STATUS_RE = re.compile(
+    r"(?:(?:epistemic\s+)?pipeline|production|system|audit\s+v\d+)?\s*active\."
+    r"|audit\s+v\d+"
+    r"|system\s+initiali[sz]ed(?:\s+and\s+ready)?\.?"
+    r"|ready\.",
+    re.IGNORECASE,
+)
 
 
 class PipelineError(Exception):
@@ -32,13 +39,14 @@ class PipelineError(Exception):
 
 
 def is_activation_phrase(text: str) -> bool:
-    """Check if GPT-1 output is an activation/init phrase that should bypass GPT-2."""
+    """Check if GPT-1 output is an activation/init phrase that should bypass GPT-2.
+
+    Only an output that is exactly one of the pipeline's status lines (for
+    example "Epistemic Pipeline active.", "Audit v7", "System initialized",
+    "Ready.") qualifies; any other text goes through verification.
+    """
     stripped = text.strip()
-    if len(stripped) < 100:
-        for pattern in _COMPILED_ACTIVATION:
-            if pattern.search(stripped):
-                return True
-    return False
+    return len(stripped) < 100 and _ACTIVATION_STATUS_RE.fullmatch(stripped) is not None
 
 
 def extract_json_payload(raw: str) -> dict | list:
