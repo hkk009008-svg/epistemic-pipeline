@@ -2598,11 +2598,17 @@ function addDivider() {
   c.appendChild(hr);
 }
 
+// Escape for HTML text *and* quoted attribute values: callers put the
+// result inside href="..." and title="...", where an unescaped quote in
+// a search-result URL or title would end the attribute.
 function esc(t) {
   if (!t) return '';
-  const d = document.createElement('div');
-  d.textContent = t;
-  return d.innerHTML;
+  return String(t)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function catCls(cat) {
