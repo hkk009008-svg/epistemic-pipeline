@@ -13,6 +13,7 @@ import ipaddress
 import json
 import logging
 import os
+import threading
 import time
 from collections import defaultdict
 from urllib.parse import urlparse
@@ -437,19 +438,40 @@ _PIPELINE_TIMEOUT = int(os.getenv("PIPELINE_TIMEOUT", "90"))
 # 8 workers: allows concurrent pipelines without exhausting Railway CPU budget.
 _executor = concurrent.futures.ThreadPoolExecutor(max_workers=8)
 
+
+class _PipelineCancelled(Exception):
+    """Raised inside a sync pipeline thread once nobody waits for its result."""
+
+
+def _cancellable_emit(cancelled: threading.Event, emit=None):
+    """Wrap a sync-pipeline ``emit`` callback so it can stop the pipeline.
+
+    A worker thread cannot be killed, but ``run_pipeline`` calls ``emit`` at
+    every stage boundary before the next LLM call. Once *cancelled* is set
+    (request timed out or the client went away), the next call raises and the
+    thread stops instead of paying for the remaining stages.
+    """
+    def _emit(event: dict):
+        if cancelled.is_set():
+            raise _PipelineCancelled("pipeline request was abandoned")
+        if emit is not None:
+            emit(event)
+
+    return _emit
+
 def _stream_pipeline(req: PipelineRequest):
     """Sync streaming fallback — used by V2 endpoints.
 
     Uses a thread-safe queue to receive real stage_start / stage_complete
     events emitted by the orchestrator's ``emit`` callback.
     """
-    import threading
     import queue
 
     event_q: queue.Queue = queue.Queue()
     result_holder: list = []
     error_holder: list = []
     start = time.monotonic()
+    cancelled = threading.Event()
 
     def _emit(event: dict):
         """Callback passed to run_pipeline for real stage events."""
@@ -458,7 +480,7 @@ def _stream_pipeline(req: PipelineRequest):
 
     def _run():
         try:
-            result = run_pipeline(req, emit=_emit)
+            result = run_pipeline(req, emit=_cancellable_emit(cancelled, _emit))
             result_holder.append(result)
         except Exception as e:
             error_holder.append(e)
@@ -471,18 +493,22 @@ def _stream_pipeline(req: PipelineRequest):
     # Drain events until pipeline completes (sentinel = None)
     timeout = _PIPELINE_TIMEOUT
     deadline = time.monotonic() + timeout
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            yield json.dumps({"type": "error", "detail": f"Pipeline timed out after {timeout}s.", "status_code": 504}) + "\n"
-            return
-        try:
-            event = event_q.get(timeout=min(remaining, 1.0))
-        except queue.Empty:
-            continue
-        if event is None:
-            break  # pipeline done
-        yield json.dumps(event) + "\n"
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                yield json.dumps({"type": "error", "detail": f"Pipeline timed out after {timeout}s.", "status_code": 504}) + "\n"
+                return
+            try:
+                event = event_q.get(timeout=min(remaining, 1.0))
+            except queue.Empty:
+                continue
+            if event is None:
+                break  # pipeline done
+            yield json.dumps(event) + "\n"
+    finally:
+        # Timed out or client gone: stop the worker at its next stage boundary.
+        cancelled.set()
 
     # Emit final result or error
     if error_holder:
@@ -557,7 +583,9 @@ async def pipeline_endpoint(req: PipelineRequest, request: Request):
     """Main pipeline endpoint — uses native async I/O (V4).
 
     Both streaming and non-streaming modes use the async pipeline,
-    avoiding ThreadPoolExecutor entirely. Falls back to sync on error.
+    avoiding ThreadPoolExecutor entirely. A timeout cancels the pipeline
+    task. There is no sync fallback: a failed async run may already have
+    paid for LLM calls, and rerunning the whole pipeline would pay again.
     """
     # Native async streaming — uses asyncio.Queue, no OS threads
     if getattr(req, "stream", False):
@@ -581,22 +609,8 @@ async def pipeline_endpoint(req: PipelineRequest, request: Request):
     except PipelineError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
     except Exception:
-        logger.warning("Async pipeline failed unexpectedly; falling back to sync executor", exc_info=True)
-        # Fallback to sync path if async pipeline fails unexpectedly
-        loop = asyncio.get_running_loop()
-        try:
-            result = await asyncio.wait_for(
-                loop.run_in_executor(_executor, run_pipeline, req),
-                timeout=_PIPELINE_TIMEOUT,
-            )
-            return result
-        except asyncio.TimeoutError:
-            raise HTTPException(
-                status_code=504,
-                detail=f"Pipeline timed out after {_PIPELINE_TIMEOUT}s. Try a simpler query or disable web search.",
-            )
-        except PipelineError as e:
-            raise HTTPException(status_code=e.status_code, detail=e.detail)
+        logger.exception("Async pipeline failed unexpectedly")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post(
@@ -726,9 +740,10 @@ async def v2_pipeline_endpoint(req: PipelineRequest, request: Request):
         )
 
     loop = asyncio.get_running_loop()
+    cancelled = threading.Event()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(_executor, run_pipeline, req),
+            loop.run_in_executor(_executor, run_pipeline, req, _cancellable_emit(cancelled)),
             timeout=_PIPELINE_TIMEOUT,
         )
         return result
@@ -739,6 +754,10 @@ async def v2_pipeline_endpoint(req: PipelineRequest, request: Request):
         )
     except PipelineError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
+    finally:
+        # The worker thread cannot be killed; after a timeout or a client
+        # disconnect it stops at its next stage boundary instead of finishing.
+        cancelled.set()
 
 
 # ---- V2 admin config (requires auth) ----
