@@ -142,7 +142,7 @@ Runs a prompt through the async V5 verification pipeline and returns a `Pipeline
 | `POST` | `/v2/admin/config` | Admin | V2 per-stage admin configuration |
 | `GET` | `/v2/public/capabilities` | Public | Discover supported providers, stages, tiers, NLI, and search flags |
 
-Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set. When `KNOWLEDGE_API_TOKEN` is set without a separate `ADMIN_TOKEN`, `KNOWLEDGE_API_TOKEN` also protects the admin model-configuration endpoints. Grounded endpoints fail closed (`503`) whenever `KNOWLEDGE_API_TOKEN` is unset.
+Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set. When `KNOWLEDGE_API_TOKEN` is set without a separate `ADMIN_TOKEN`, `KNOWLEDGE_API_TOKEN` also protects the admin model-configuration endpoints. With neither token set, admin endpoints answer `403` to every caller except a direct request from the machine running the service (`http://localhost:<port>`, no reverse proxy or tunnel in between), so local single-user use needs no setup. Grounded endpoints fail closed (`503`) whenever `KNOWLEDGE_API_TOKEN` is unset.
 
 ## Verification Tiers
 
@@ -228,7 +228,7 @@ docker run -p 8000:8000 --env-file .env epistemic-pipeline
 | `OPENAI_MODEL` | No | `gpt-4o-mini` | Default model identifier |
 | `ANTHROPIC_API_KEY` | No | — | Anthropic API key (when configuring Claude on a stage) |
 | `TAVILY_API_KEY` | No | — | Tavily web search API key (`tvly-...`) |
-| `ADMIN_TOKEN` | No | — | Bearer token protecting runtime config endpoints |
+| `ADMIN_TOKEN` | No | — | Bearer token protecting runtime config endpoints; when unset they accept only direct requests from the same machine |
 | `KNOWLEDGE_ROOT` | No | `knowledge_data` | Private storage root for folder-grounded RAG |
 | `KNOWLEDGE_API_TOKEN` | Grounded mode | — | Bearer token enabling & protecting `/api/grounded/*` |
 | `PORT` | No | `8000` | HTTP server port |

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -139,16 +140,94 @@ def _validate_base_url(url: str):
     )
 
 
+# Request headers that only appear when a proxy, tunnel or CDN relayed the
+# request. A relayed request reaches this process from the relay's address, so
+# a loopback socket peer says nothing about where the caller really is.
+_FORWARDING_HEADERS = (
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-real-ip",
+    "via",
+    "cf-connecting-ip",
+    "true-client-ip",
+)
+
+_ADMIN_LOCAL_ONLY_DETAIL = (
+    "Admin access refused: no ADMIN_TOKEN is set, so only direct requests from "
+    "the machine running the service (http://localhost:<port>, no proxy) are "
+    "accepted. Set the ADMIN_TOKEN environment variable and send "
+    "'Authorization: Bearer <ADMIN_TOKEN>' to use this endpoint from elsewhere."
+)
+
+
+def _is_loopback_ip(host: str | None) -> bool:
+    """Return True when *host* is a loopback IP literal (127.0.0.0/8 or ::1)."""
+    try:
+        address = ipaddress.ip_address((host or "").strip())
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return address.is_loopback
+
+
+def _is_local_name(host: str | None) -> bool:
+    """Return True for ``localhost`` or a loopback IP literal."""
+    name = (host or "").strip().lower()
+    return name == "localhost" or _is_loopback_ip(name)
+
+
+def _is_direct_local_request(request: Request) -> bool:
+    """Return True only for a request made on the machine running the service.
+
+    The socket peer must be a loopback address. X-Forwarded-For is never used
+    to *grant* this: any forwarding header means a proxy relayed the request,
+    and then the peer address is the proxy's, not the caller's. The Host and
+    Origin checks keep another site open in the operator's browser from
+    reaching the loopback port (DNS rebinding, cross-site form posts).
+    """
+    client = request.client
+    if client is None or not _is_loopback_ip(client.host):
+        return False
+    headers = request.headers
+    if any(name in headers for name in _FORWARDING_HEADERS):
+        return False
+    try:
+        host_name = urlparse("//" + headers.get("host", "")).hostname
+    except ValueError:
+        return False
+    if not _is_local_name(host_name):
+        return False
+    origin = headers.get("origin")
+    if origin is not None:
+        try:
+            origin_name = urlparse(origin).hostname
+        except ValueError:
+            return False
+        if not _is_local_name(origin_name):
+            return False
+    return True
+
+
 def _require_admin(request: Request):
     """Verify a control-plane token on config-mutation endpoints.
 
     ADMIN_TOKEN takes precedence. When grounded mode is enabled without a
     separate admin token, its mandatory knowledge token also closes the model
     configuration plane that determines where private evidence is sent.
+
+    With no token configured the endpoints fail closed for everyone except a
+    direct loopback caller, so local single-user development keeps working
+    while a deployment that forgot ADMIN_TOKEN is not left open.
     """
     token = config.ADMIN_TOKEN or config.KNOWLEDGE_API_TOKEN
     if not token:
-        return  # Both protected modes are disabled: preserve local-dev behavior.
+        if _is_direct_local_request(request):
+            return
+        raise HTTPException(status_code=403, detail=_ADMIN_LOCAL_ONLY_DETAIL)
     auth = request.headers.get("authorization", "")
     expected = f"Bearer {token}"
     if not hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8")):

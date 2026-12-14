@@ -2489,15 +2489,31 @@ async function lc() {
   } catch(e) {}
 }
 
+// Show why a config change was refused (e.g. admin access is local-only
+// until ADMIN_TOKEN is set) instead of failing silently.
+async function cfgRefused(r, statusId) {
+  if (r.ok) return false;
+  let msg = 'Request failed (HTTP ' + r.status + ')';
+  try {
+    const d = await r.json();
+    if (d && typeof d.detail === 'string') msg = d.detail;
+  } catch(e) {}
+  const st = document.getElementById(statusId);
+  st.textContent = msg;
+  st.className = 'cfg-st';
+  return true;
+}
+
 async function sav() {
   const k = document.getElementById('ak').value.trim();
   if (!k) return;
-  await fetch('/api/openai/config', {
+  const r = await fetch('/api/openai/config', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({api_key: k, model: document.getElementById('md').value})
   });
   document.getElementById('ak').value = '';
+  if (await cfgRefused(r, 'ks')) return;
   lc();
 }
 
@@ -2522,19 +2538,21 @@ async function savTav() {
   const k = document.getElementById('tk').value.trim();
   if (!k) return;
   const en = document.getElementById('te').checked;
-  await fetch('/api/tavily/config', {
+  const r = await fetch('/api/tavily/config', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({api_key: k, enabled: en})
   });
   document.getElementById('tk').value = '';
+  if (await cfgRefused(r, 'ts')) return;
   loadTav();
 }
 
 document.getElementById('te').addEventListener('change', async function() {
   const en = this.checked;
   try {
-    await fetch('/api/tavily/toggle?enabled=' + en, {method: 'POST'});
+    const r = await fetch('/api/tavily/toggle?enabled=' + en, {method: 'POST'});
+    if (await cfgRefused(r, 'ts')) { this.checked = !en; return; }
     document.getElementById('ts').textContent = en ? 'Search enabled' : 'Search disabled';
     document.getElementById('ts').className = en ? 'cfg-st ok' : 'cfg-st';
   } catch(e) {

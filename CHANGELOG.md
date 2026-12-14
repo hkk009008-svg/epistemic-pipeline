@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Synchronous & async pipeline parity** — aligned `run_pipeline` with `req.sources`, `<untrusted_evidence>` snippet boundaries, numeric citation grounding, and `guard_arbiter_decision`.
 - **Expanded deterministic test suite** — grew from 279 tests to **2,794 deterministic tests** across 67 test modules (`tests/` and `tests/e2e/`), enforced in CI alongside Ruff lint checks.
 
+### Security
+- **Config routes fail closed without a token (`api/routes.py`)** — with neither `ADMIN_TOKEN` nor `KNOWLEDGE_API_TOKEN` set, `POST /api/openai/config`, `/api/tavily/config`, `/api/tavily/toggle`, `/api/stage/config`, and `/v2/admin/config` now return `403` unless the request comes directly from the machine running the service (loopback peer, local `Host`/`Origin`, no forwarding headers; `X-Forwarded-For` is never trusted for this). The web UI now shows the refusal message instead of failing silently.
+
 ### Fixed
 - **Cross-platform Windows compatibility** — added Win32 `LockFileEx` kernel flock adapter, safe `OpenProcess`/`GetExitCodeProcess` PID liveness checks (avoiding `os.kill(pid, 0)` sending `CTRL_C_EVENT` on Windows), Tier 3 Windows file-sharing release retries, `KnowledgeStore` extended-length (`\\?\`) path normalization and concurrent `EXDEV` `os.replace` handling, `PipelineMetrics` `perf_counter()` high-resolution timing, Win32 `K32GetProcessMemoryInfo` peak RSS reporting, binary `O_BINARY` hashing, and Windows process-tree termination in `agy_evaluation_provider`.
 - **Streaming security & lifecycle hardening (`api/routes.py`)** — redacted unhandled exception details in sync/async streaming NDJSON responses, ensured `pipeline_task` cancellation/cleanup on client disconnect or timeout, and fixed bare-hostname parsing in `ALLOWED_BASE_URLS`.

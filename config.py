@@ -18,7 +18,8 @@ MAX_PROMPT_LENGTH = 10000
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "20"))
 BEST_OF_N = int(os.getenv("BEST_OF_N", "1"))  # 1 = disabled, 2+ = enable best-of-N
 # Admin token — when set, POST /api/openai/config and /api/tavily/config require
-# Authorization: Bearer <token>. When unset (local dev), config endpoints are open.
+# Authorization: Bearer <token>. When unset (local dev), config endpoints accept
+# only direct requests from the same machine (see api/routes.py).
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 
 # ---- Grounded local knowledge lane ----

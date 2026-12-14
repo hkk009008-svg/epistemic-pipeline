@@ -10,7 +10,15 @@ from fastapi.testclient import TestClient
 import config
 from app import app
 
-client = TestClient(app, raise_server_exceptions=False)
+# These tests act as the operator on the machine running the service: with no
+# ADMIN_TOKEN set, config routes accept only a direct loopback caller (remote
+# callers are covered in tests/test_admin_guard.py).
+client = TestClient(
+    app,
+    raise_server_exceptions=False,
+    base_url="http://localhost:8000",
+    client=("127.0.0.1", 50000),
+)
 
 
 # ===================================================================
@@ -256,7 +264,7 @@ class TestV2Pipeline:
 
 class TestV2Admin:
     def test_v2_admin_config_accepted_no_auth(self):
-        """Without ADMIN_TOKEN set, admin endpoints are open."""
+        """Without ADMIN_TOKEN set, admin endpoints are open to a local caller only."""
         r = client.post("/v2/admin/config", json={
             "stage": "gpt1",
             "provider": "openai",
