@@ -376,6 +376,110 @@ async def test_timeout_kills_same_group_child_before_it_can_write(tmp_path: Path
     assert not marker.exists()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job lifetime")
+@pytest.mark.asyncio
+async def test_worker_exit_does_not_leave_a_child_holding_scratch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(provider_module.tempfile, "tempdir", str(tmp_path))
+    worker_path = _fake_worker(tmp_path)
+    worker_path.write_text(
+        worker_path.read_text(encoding="utf-8") + textwrap.dedent("""
+            import subprocess
+            subprocess.Popen(
+                [sys.executable, "-I", "-c", "import time; time.sleep(1)"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        """),
+        encoding="utf-8",
+    )
+    provider = AgyEvaluationProvider(
+        _config(),
+        worker_path=worker_path,
+        runtime_resolver=lambda: RUNTIME,
+    )
+
+    result = await provider.call("gpt1", "system sentinel", "user sentinel", FakeResponse)
+    assert result.ok
+    assert not list(tmp_path.glob("agy-evaluation-stage-*"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job assignment")
+@pytest.mark.asyncio
+async def test_job_assignment_failure_never_runs_worker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from pipeline import _agy_windows_job
+
+    monkeypatch.setattr(provider_module.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(_agy_windows_job._kernel, "AssignProcessToJobObject", lambda *_: 0)
+    marker = tmp_path / "worker-started"
+    worker_path = tmp_path / "must_not_run.py"
+    worker_path.write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).touch()\n",
+        encoding="utf-8",
+    )
+    provider = AgyEvaluationProvider(
+        _config(),
+        worker_path=worker_path,
+        runtime_resolver=lambda: RUNTIME,
+    )
+
+    with pytest.raises(AgyEvaluationProviderError) as caught:
+        await provider.call("gpt1", "system sentinel", "user sentinel", FakeResponse)
+
+    assert caught.value.code == "WORKER_SETUP"
+    assert not marker.exists()
+    assert not list(tmp_path.glob("agy-evaluation-stage-*"))
+    assert provider.take_receipts() == ()
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_cleanup_waits_for_containment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(provider_module.tempfile, "tempdir", str(tmp_path))
+    started = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+    terminate = provider_module._terminate_process_group
+
+    async def delayed_termination(process):
+        started.set()
+        await release.wait()
+        await terminate(process)
+        finished.set()
+
+    monkeypatch.setattr(provider_module, "_terminate_process_group", delayed_termination)
+    provider = AgyEvaluationProvider(
+        _config(),
+        worker_path=_fake_worker(tmp_path),
+        runtime_resolver=lambda: RUNTIME,
+    )
+    task = asyncio.create_task(
+        provider.call("gpt1", "system sentinel", "user sentinel", FakeResponse)
+    )
+    await asyncio.wait_for(started.wait(), timeout=3)
+    try:
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert list(tmp_path.glob("agy-evaluation-stage-*"))
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert finished.is_set()
+    assert not list(tmp_path.glob("agy-evaluation-stage-*"))
+    assert provider.take_receipts() == ()
+
+
 @pytest.mark.asyncio
 async def test_cancellation_cleans_worker_and_private_state(
     tmp_path: Path,
