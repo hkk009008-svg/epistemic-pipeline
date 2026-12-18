@@ -25,6 +25,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+if os.name == "nt":
+    from pipeline._agy_windows_job import CREATE_SUSPENDED, WindowsWorkerJob
+
 
 SDK_DISTRIBUTION = "google-antigravity"
 SDK_VERSION = "0.1.10"
@@ -284,22 +287,8 @@ async def _terminate_process_group(process: asyncio.subprocess.Process) -> None:
     if os.name == "nt":
         if process.returncode is not None:
             return
-        sys_root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT") or r"C:\Windows"
-        taskkill = Path(sys_root) / "System32" / "taskkill.exe"
-        if taskkill.is_file():
-            try:
-                killer = await asyncio.create_subprocess_exec(
-                    str(taskkill),
-                    "/F",
-                    "/T",
-                    "/PID",
-                    str(process.pid),
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.DEVNULL,
-                )
-                await asyncio.wait_for(killer.wait(), timeout=2.0)
-            except (OSError, TimeoutError):
-                pass
+        # Closing the job already stopped its descendants. Kill the direct
+        # process too in case setup failed while it was still suspended.
         try:
             process.kill()
         except ProcessLookupError:
@@ -343,6 +332,20 @@ async def _terminate_process_group(process: asyncio.subprocess.Process) -> None:
             return
         await asyncio.sleep(0.02)
     raise AgyEvaluationProviderError("WORKER_GROUP_RETAINED")
+
+
+async def _wait_for_cleanup(task: asyncio.Task[None]) -> None:
+    # Shield alone lets the caller move on while the worker still holds its
+    # private directory. Defer even repeated cancellation until cleanup ends.
+    cancelled = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    task.result()
+    if cancelled is not None:
+        raise cancelled
 
 
 class AgyEvaluationProvider:
@@ -447,6 +450,7 @@ class AgyEvaluationProvider:
             shutil.rmtree(scratch)
             raise AgyEvaluationProviderError("WORKER_INPUT_LIMIT")
         process: asyncio.subprocess.Process | None = None
+        job = None
         stdout_task: asyncio.Task[bytes] | None = None
         stderr_task: asyncio.Task[bytes] | None = None
         wait_task: asyncio.Task[int] | None = None
@@ -478,7 +482,7 @@ class AgyEvaluationProvider:
                     "PYTHONUTF8": "1",
                 })
                 popen_kwargs = {
-                    "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                    "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED,
                 }
             else:
                 popen_kwargs = {"start_new_session": True}
@@ -493,6 +497,10 @@ class AgyEvaluationProvider:
                 env=env,
                 **popen_kwargs,
             )
+            if os.name == "nt":
+                # Even a venv launcher can spawn an interpreter immediately.
+                # Only resume it once all descendants are bound to our job.
+                job = WindowsWorkerJob(process.pid)
             if process.stdin is None or process.stdout is None or process.stderr is None:
                 raise AgyEvaluationProviderError("WORKER_PIPE_SETUP")
             stdout_task = asyncio.create_task(
@@ -582,10 +590,18 @@ class AgyEvaluationProvider:
         except (OSError, ValueError) as exc:
             raise AgyEvaluationProviderError("WORKER_SETUP") from exc
         finally:
-            try:
-                if process is not None:
-                    await asyncio.shield(_terminate_process_group(process))
-            finally:
+            async def cleanup() -> None:
+                try:
+                    if job is not None:
+                        job.close()
+                    if process is not None:
+                        await _terminate_process_group(process)
+                except OSError as exc:
+                    raise AgyEvaluationProviderError("WORKER_GROUP_RETAINED") from exc
+                finally:
+                    await cleanup_private_state()
+
+            async def cleanup_private_state() -> None:
                 # Containment failure is itself fail-closed, but it must never
                 # skip reader cleanup or private-state removal.
                 pending_tasks = tuple(
@@ -614,6 +630,8 @@ class AgyEvaluationProvider:
                     raise AgyEvaluationProviderError("SCRATCH_CLEANUP") from last_cleanup_exc
                 if scratch.exists():
                     raise AgyEvaluationProviderError("SCRATCH_RETAINED")
+
+            await _wait_for_cleanup(asyncio.create_task(cleanup()))
         if result is None or receipt is None:  # pragma: no cover - construction guard
             raise AgyEvaluationProviderError("WORKER_RESULT_MISSING")
         self._receipts.append(receipt)
