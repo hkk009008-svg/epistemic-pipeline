@@ -5,12 +5,34 @@ and security headers without making any LLM calls.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+
+import pytest
 from fastapi.testclient import TestClient
 
 import config
+from api import rate_limit
 from app import app
 
-client = TestClient(app, raise_server_exceptions=False)
+# These tests act as the operator on the machine running the service: with no
+# ADMIN_TOKEN set, config routes accept only a direct loopback caller (remote
+# callers are covered in tests/test_admin_guard.py).
+client = TestClient(
+    app,
+    raise_server_exceptions=False,
+    base_url="http://localhost:8000",
+    client=("127.0.0.1", 50000),
+)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit_window(monkeypatch):
+    """Give each test its own limiter state.
+
+    The limiter no longer trusts X-Forwarded-For by default (TRUSTED_PROXY_DEPTH=0),
+    so the per-test X-Forwarded-For values below no longer give separate buckets.
+    """
+    monkeypatch.setattr(rate_limit, "_requests", defaultdict(list))
 
 
 # ===================================================================
@@ -256,7 +278,7 @@ class TestV2Pipeline:
 
 class TestV2Admin:
     def test_v2_admin_config_accepted_no_auth(self):
-        """Without ADMIN_TOKEN set, admin endpoints are open."""
+        """Without ADMIN_TOKEN set, admin endpoints are open to a local caller only."""
         r = client.post("/v2/admin/config", json={
             "stage": "gpt1",
             "provider": "openai",
@@ -502,6 +524,8 @@ class TestGroundedEndpoints:
         source_dir.mkdir()
         (source_dir / "guide.md").write_text("Markdown user guide content for sync.", encoding="utf-8")
         (source_dir / "faq.txt").write_text("Frequently asked questions content.", encoding="utf-8")
+        # Folder sync is disabled until the operator names an ingest root.
+        monkeypatch.setenv("KNOWLEDGE_INGEST_ROOT", str(source_dir))
 
         r = client.post(
             "/api/grounded/sync-folder",

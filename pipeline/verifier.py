@@ -10,7 +10,7 @@ import json
 import re
 from typing import List, Optional
 
-from pipeline.helpers import extract_json
+from pipeline.helpers import extract_json_payload_checked
 from pipeline.models import ClaimEntry, GPT2ResponseSchema
 from pipeline.prompts import GPT2_TRIPWIRE_REFERENCE
 
@@ -134,13 +134,21 @@ def _process_findings(
     raw_findings: list,
     flags: Optional[dict] = None,
     tier: str = "strict",
+    stats: Optional[dict] = None,
 ) -> List[dict]:
     """Normalize, filter, and assign tier-aware severity for GPT-2 findings.
 
     Shared by parse_gpt2 and parse_gpt2_structured so the two parsers cannot
     drift. Reported type strings are preserved; aliases are used only for
     skip/severity decisions.
+
+    When *stats* is given, ``stats["calibrated"]`` is set to True if a
+    reported finding was skipped, context-filtered or downgraded from hard to
+    soft by the tier / Audit v7 rules above.
     """
+    if stats is None:
+        stats = {}
+    stats.setdefault("calibrated", False)
     severity_map = _TIER_SEVERITY.get(tier, _TIER_SEVERITY["strict"])
     skip_types = _SKIP_TYPES.get(tier, set())
 
@@ -148,16 +156,25 @@ def _process_findings(
     for f in raw_findings:
         ftype = f.get("type", "")
         canonical = canonical_finding_type(ftype)
-        severity = f.get("severity", "soft").lower()
+        severity = str(f.get("severity", "soft")).strip().lower()
         detail = f.get("detail", "")
 
+        # Fail closed on off-spec severities ("critical", "high", ...): any
+        # value other than "soft" that the verifier attached counts as hard.
+        if severity not in ("hard", "soft"):
+            severity = "hard"
+
         if ftype in skip_types or canonical in skip_types:
+            stats["calibrated"] = True
             continue
 
+        reported = severity
         if canonical in severity_map:
             severity = severity_map[canonical]
         elif ftype in severity_map:
             severity = severity_map[ftype]
+        if reported == "hard" and severity == "soft":
+            stats["calibrated"] = True
 
         if (
             flags
@@ -166,6 +183,7 @@ def _process_findings(
             and severity == "soft"
             and not _OUTCOME_KW.search(detail)
         ):
+            stats["calibrated"] = True
             continue
 
         if (
@@ -173,10 +191,56 @@ def _process_findings(
             and flags.get("jurisdiction_present")
             and ftype in ("Missing jurisdiction",)
         ):
+            stats["calibrated"] = True
             continue
 
         findings.append({"type": ftype, "severity": severity, "detail": detail})
     return findings
+
+
+def _verdict_guard_findings(
+    stated_verdict: object,
+    findings: List[dict],
+    tier: str,
+    truncated: bool = False,
+    calibrated: bool = False,
+) -> List[dict]:
+    """Extra hard findings that keep incomplete or failing verifier output from passing.
+
+    The verdict is normally recomputed from the findings, but that alone lets
+    empty, truncated or off-spec output (no findings, so nothing to count)
+    come out as PASS, and drops the verifier's own explicit FAIL. Returns:
+
+    - a "GPT-2 parse error" finding when the output was truncated or has no
+      valid "PASS"/"FAIL" verdict;
+    - a "Verifier verdict FAIL" finding when the verifier said FAIL but the
+      findings it listed would not fail on their own. The only exceptions are
+      the documented tier / Audit v7 calibrations: a reported finding was
+      skipped, context-filtered or downgraded (*calibrated*, e.g. T4/T5/T6 are
+      always soft), or the soft findings reach the prompt's base threshold
+      but not the tier's higher one. Those rules keep deciding there.
+    """
+    if truncated:
+        return [{
+            "type": "GPT-2 parse error",
+            "severity": "hard",
+            "detail": "verifier output was truncated; it cannot be treated as a pass",
+        }]
+    stated = stated_verdict.strip().upper() if isinstance(stated_verdict, str) else ""
+    if stated not in ("PASS", "FAIL"):
+        return [{
+            "type": "GPT-2 parse error",
+            "severity": "hard",
+            "detail": "verifier output has no valid PASS/FAIL verdict",
+        }]
+    explained_by_tier = calibrated or recompute_verdict(findings, tier="strict") == "FAIL"
+    if stated == "FAIL" and not explained_by_tier and recompute_verdict(findings, tier=tier) != "FAIL":
+        return [{
+            "type": "Verifier verdict FAIL",
+            "severity": "hard",
+            "detail": "the verifier returned FAIL; its listed findings alone did not count as a failure",
+        }]
+    return []
 
 
 def build_gpt2_user_content(
@@ -259,7 +323,9 @@ def parse_gpt2(raw: str, flags: Optional[dict] = None, tier: str = "strict"):
     Arbiter logic is handled separately by GPT-3 via pipeline.arbiter.parse_gpt3().
     """
     try:
-        parsed = extract_json(raw)
+        parsed, truncated = extract_json_payload_checked(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("verifier output is not a JSON object")
 
         # Extract reasoning trace (chain-of-thought)
         reasoning_trace = parsed.get("reasoning_trace", [])
@@ -286,7 +352,12 @@ def parse_gpt2(raw: str, flags: Optional[dict] = None, tier: str = "strict"):
                 for v in parsed["violations"]
             ]
 
-        findings = _process_findings(raw_findings, flags=flags, tier=tier)
+        stats: dict = {}
+        findings = _process_findings(raw_findings, flags=flags, tier=tier, stats=stats)
+        findings += _verdict_guard_findings(
+            parsed.get("verdict"), findings, tier,
+            truncated=truncated, calibrated=stats["calibrated"],
+        )
         violations = [f["type"] for f in findings]
         verdict = recompute_verdict(findings, tier=tier)
 
@@ -330,7 +401,11 @@ def parse_gpt2_structured(
             for f in parsed.findings
         ]
 
-        findings = _process_findings(raw_findings, flags=flags, tier=tier)
+        stats: dict = {}
+        findings = _process_findings(raw_findings, flags=flags, tier=tier, stats=stats)
+        findings += _verdict_guard_findings(
+            parsed.verdict, findings, tier, calibrated=stats["calibrated"],
+        )
         violations = [f["type"] for f in findings]
         verdict = recompute_verdict(findings, tier=tier)
 

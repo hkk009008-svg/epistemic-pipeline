@@ -122,7 +122,7 @@ Runs a prompt through the async V5 verification pipeline and returns a `Pipeline
 | `GET` | `/api/nli/status` | Public | NLI mode and entailment/contradiction thresholds |
 | `GET` | `/api/rate-limit` | Public | Caller IP sliding-window rate-limit quota |
 | `POST` | `/api/pipeline` | Public (rate-limited) | Main async V5 verification pipeline (JSON or NDJSON) |
-| `POST` | `/api/stress` | Public (rate-limited) | 100-prompt streaming NDJSON stress harness & PSS scorer |
+| `POST` | `/api/stress` | Admin (rate-limited) | 100-prompt streaming NDJSON stress harness & PSS scorer (body capped at 4 KB) |
 | `POST` | `/api/openai/config` | Admin | Set runtime OpenAI API key and default model |
 | `GET` | `/api/openai/config` | Public | Get OpenAI config status (API key redacted) |
 | `POST` | `/api/tavily/config` | Admin | Set runtime Tavily web search API key |
@@ -135,14 +135,14 @@ Runs a prompt through the async V5 verification pipeline and returns a `Pipeline
 | `GET` | `/api/feedback/summary` | Public | Aggregate feedback statistics |
 | `POST` | `/api/grounded/documents/{document_id}` | `KNOWLEDGE_API_TOKEN` | Upsert content-addressed UTF-8 document with compare-and-swap head check |
 | `GET` | `/api/grounded/documents` | `KNOWLEDGE_API_TOKEN` | List active grounded documents (optional `?folder=` filter) |
-| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a local folder into the grounded corpus |
+| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Bulk-sync `.md`/`.txt` files from a server folder inside `KNOWLEDGE_INGEST_ROOT` into the grounded corpus (`503` until that root is set; `"prune": true` also retires documents whose file is gone) |
 | `POST` | `/api/grounded/query` | `KNOWLEDGE_API_TOKEN` | Run fail-closed 3-role folder-grounded RAG verification |
 | `GET` | `/api/grounded/receipts/{run_id}` | `KNOWLEDGE_API_TOKEN` | Retrieve append-only metadata-only `grounded-run-receipt-v1` audit receipt |
 | `POST` | `/v2/pipeline` | Public (rate-limited) | V2 compatibility pipeline endpoint |
 | `POST` | `/v2/admin/config` | Admin | V2 per-stage admin configuration |
 | `GET` | `/v2/public/capabilities` | Public | Discover supported providers, stages, tiers, NLI, and search flags |
 
-Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set. When `KNOWLEDGE_API_TOKEN` is set without a separate `ADMIN_TOKEN`, `KNOWLEDGE_API_TOKEN` also protects the admin model-configuration endpoints. Grounded endpoints fail closed (`503`) whenever `KNOWLEDGE_API_TOKEN` is unset.
+Admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>` when `ADMIN_TOKEN` is set. When `KNOWLEDGE_API_TOKEN` is set without a separate `ADMIN_TOKEN`, `KNOWLEDGE_API_TOKEN` also protects the admin model-configuration endpoints. With neither token set, admin endpoints answer `403` to every caller except a direct request from the machine running the service (`http://localhost:<port>`, no reverse proxy or tunnel in between), so local single-user use needs no setup. Grounded endpoints fail closed (`503`) whenever `KNOWLEDGE_API_TOKEN` is unset.
 
 ## Verification Tiers
 
@@ -213,6 +213,7 @@ See [benchmarks/README.md](benchmarks/README.md) and [benchmarks/reports/LIMIT_R
 ```bash
 railway up
 ```
+Set `TRUSTED_PROXY_DEPTH=1` (Railway's proxy) so the rate limit applies per client, and `ADMIN_TOKEN` so the config and stress endpoints can be used remotely.
 
 ### Docker
 ```bash
@@ -228,11 +229,13 @@ docker run -p 8000:8000 --env-file .env epistemic-pipeline
 | `OPENAI_MODEL` | No | `gpt-4o-mini` | Default model identifier |
 | `ANTHROPIC_API_KEY` | No | — | Anthropic API key (when configuring Claude on a stage) |
 | `TAVILY_API_KEY` | No | — | Tavily web search API key (`tvly-...`) |
-| `ADMIN_TOKEN` | No | — | Bearer token protecting runtime config endpoints |
+| `ADMIN_TOKEN` | No | — | Bearer token protecting runtime config endpoints; when unset they accept only direct requests from the same machine |
 | `KNOWLEDGE_ROOT` | No | `knowledge_data` | Private storage root for folder-grounded RAG |
 | `KNOWLEDGE_API_TOKEN` | Grounded mode | — | Bearer token enabling & protecting `/api/grounded/*` |
+| `KNOWLEDGE_INGEST_ROOT` | For `sync-folder` | — | Only server directory `POST /api/grounded/sync-folder` may read; the route is disabled while unset |
 | `PORT` | No | `8000` | HTTP server port |
 | `RATE_LIMIT_PER_MINUTE` | No | `20` | Per-IP sliding-window requests per minute |
+| `TRUSTED_PROXY_DEPTH` | Behind a proxy | `0` | Reverse proxies in front of the service (Railway: `1`; CDN + Railway: `2`). `0` ignores `X-Forwarded-For` and limits by socket address, so behind a proxy all clients would share one limit |
 | `PIPELINE_TIMEOUT` | No | `120` | Per-request pipeline timeout in seconds |
 | `BEST_OF_N` | No | `1` | Candidate sampling count (`1` = disabled, `2+` = enabled) |
 | `NLI_SERVICE_URL` | No | — | Optional remote NLI microservice endpoint |

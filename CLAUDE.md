@@ -125,7 +125,7 @@ PipelineRequest
 | `GET` | `/api/nli/status` | Public | NLI availability, mode, and thresholds |
 | `GET` | `/api/rate-limit` | Public | Per-IP sliding-window rate-limit status |
 | `POST` | `/api/pipeline` | Rate-limited | Main V5 async pipeline (`stream: false` JSON or `stream: true` NDJSON) |
-| `POST` | `/api/stress` | Rate-limited | Streaming NDJSON stress test runner against `tests.json` |
+| `POST` | `/api/stress` | Admin + rate-limited | Streaming NDJSON stress test runner against `tests.json` (body capped at 4 KB) |
 | `POST` | `/api/openai/config` | Admin | Set global OpenAI API key/model at runtime |
 | `GET` | `/api/openai/config` | Public | Get global OpenAI config (key redacted) |
 | `POST` | `/api/tavily/config` | Admin | Set Tavily API key at runtime |
@@ -138,7 +138,7 @@ PipelineRequest
 | `GET` | `/api/feedback/summary` | Public | Aggregate feedback summary |
 | `POST` | `/api/grounded/documents/{document_id}` | `KNOWLEDGE_API_TOKEN` | Version and index a UTF-8 document (CAS head check) |
 | `GET` | `/api/grounded/documents` | `KNOWLEDGE_API_TOKEN` | List active corpus documents (`?folder=` optional) |
-| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Sync `.md`/`.txt` files from a local folder into the corpus |
+| `POST` | `/api/grounded/sync-folder` | `KNOWLEDGE_API_TOKEN` | Sync `.md`/`.txt` files from a folder inside `KNOWLEDGE_INGEST_ROOT` into the corpus (`503` while unset) |
 | `POST` | `/api/grounded/query` | `KNOWLEDGE_API_TOKEN` | Execute fail-closed 3-role grounded RAG query |
 | `GET` | `/api/grounded/receipts/{run_id}` | `KNOWLEDGE_API_TOKEN` | Fetch append-only metadata-only run receipt |
 | `POST` | `/v2/pipeline` | Rate-limited | Legacy V2 synchronous pipeline endpoint |

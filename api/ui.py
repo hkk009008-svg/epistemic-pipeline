@@ -2479,7 +2479,7 @@ async function lc() {
     const st = document.getElementById('ks');
     if (d.key_set) {
       dot.className = 'kd on';
-      st.textContent = d.key_preview + ' | ' + d.model;
+      st.textContent = 'Key set | ' + d.model;
       st.className = 'cfg-st ok';
     } else {
       dot.className = 'kd off';
@@ -2489,15 +2489,31 @@ async function lc() {
   } catch(e) {}
 }
 
+// Show why a config change was refused (e.g. admin access is local-only
+// until ADMIN_TOKEN is set) instead of failing silently.
+async function cfgRefused(r, statusId) {
+  if (r.ok) return false;
+  let msg = 'Request failed (HTTP ' + r.status + ')';
+  try {
+    const d = await r.json();
+    if (d && typeof d.detail === 'string') msg = d.detail;
+  } catch(e) {}
+  const st = document.getElementById(statusId);
+  st.textContent = msg;
+  st.className = 'cfg-st';
+  return true;
+}
+
 async function sav() {
   const k = document.getElementById('ak').value.trim();
   if (!k) return;
-  await fetch('/api/openai/config', {
+  const r = await fetch('/api/openai/config', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({api_key: k, model: document.getElementById('md').value})
   });
   document.getElementById('ak').value = '';
+  if (await cfgRefused(r, 'ks')) return;
   lc();
 }
 
@@ -2522,19 +2538,21 @@ async function savTav() {
   const k = document.getElementById('tk').value.trim();
   if (!k) return;
   const en = document.getElementById('te').checked;
-  await fetch('/api/tavily/config', {
+  const r = await fetch('/api/tavily/config', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({api_key: k, enabled: en})
   });
   document.getElementById('tk').value = '';
+  if (await cfgRefused(r, 'ts')) return;
   loadTav();
 }
 
 document.getElementById('te').addEventListener('change', async function() {
   const en = this.checked;
   try {
-    await fetch('/api/tavily/toggle?enabled=' + en, {method: 'POST'});
+    const r = await fetch('/api/tavily/toggle?enabled=' + en, {method: 'POST'});
+    if (await cfgRefused(r, 'ts')) { this.checked = !en; return; }
     document.getElementById('ts').textContent = en ? 'Search enabled' : 'Search disabled';
     document.getElementById('ts').className = en ? 'cfg-st ok' : 'cfg-st';
   } catch(e) {
@@ -2580,11 +2598,17 @@ function addDivider() {
   c.appendChild(hr);
 }
 
+// Escape for HTML text *and* quoted attribute values: callers put the
+// result inside href="..." and title="...", where an unescaped quote in
+// a search-result URL or title would end the attribute.
 function esc(t) {
   if (!t) return '';
-  const d = document.createElement('div');
-  d.textContent = t;
-  return d.innerHTML;
+  return String(t)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function catCls(cat) {

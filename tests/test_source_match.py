@@ -175,10 +175,11 @@ class TestFilterFindingsWithSources:
             {"type": "T7", "severity": "hard", "detail": "The price of gold is $2000"},
         ]
         result = filter_findings_with_sources(findings, sources)
-        # T1 removed (source-backed), T5 kept (not overridable), T7 kept (not source-backed)
-        assert len(result) == 2
-        assert result[0]["type"] == "T5"
-        assert result[1]["type"] == "T7"
+        # T1 kept: its detail only restates source text and is not a
+        # missing-citation complaint, so overlap alone must not dismiss it.
+        # T5 kept (not overridable), T7 kept (not source-backed)
+        assert len(result) == 3
+        assert [f["type"] for f in result] == ["T1", "T5", "T7"]
 
 
 # ---------------------------------------------------------------------------

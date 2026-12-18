@@ -9,15 +9,18 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import hmac
+import ipaddress
 import json
 import logging
 import os
+import threading
 import time
 from collections import defaultdict
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.routing import APIRoute
 
 import config
 from api.rate_limit import get_rate_limit_info, rate_limit_dependency
@@ -139,22 +142,104 @@ def _validate_base_url(url: str):
     )
 
 
+# Request headers that only appear when a proxy, tunnel or CDN relayed the
+# request. A relayed request reaches this process from the relay's address, so
+# a loopback socket peer says nothing about where the caller really is.
+_FORWARDING_HEADERS = (
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-real-ip",
+    "via",
+    "cf-connecting-ip",
+    "true-client-ip",
+)
+
+_ADMIN_LOCAL_ONLY_DETAIL = (
+    "Admin access refused: no ADMIN_TOKEN is set, so only direct requests from "
+    "the machine running the service (http://localhost:<port>, no proxy) are "
+    "accepted. Set the ADMIN_TOKEN environment variable and send "
+    "'Authorization: Bearer <ADMIN_TOKEN>' to use this endpoint from elsewhere."
+)
+
+
+def _is_loopback_ip(host: str | None) -> bool:
+    """Return True when *host* is a loopback IP literal (127.0.0.0/8 or ::1)."""
+    try:
+        address = ipaddress.ip_address((host or "").strip())
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return address.is_loopback
+
+
+def _is_local_name(host: str | None) -> bool:
+    """Return True for ``localhost`` or a loopback IP literal."""
+    name = (host or "").strip().lower()
+    return name == "localhost" or _is_loopback_ip(name)
+
+
+def _is_direct_local_request(request: Request) -> bool:
+    """Return True only for a request made on the machine running the service.
+
+    The socket peer must be a loopback address. X-Forwarded-For is never used
+    to *grant* this: any forwarding header means a proxy relayed the request,
+    and then the peer address is the proxy's, not the caller's. The Host and
+    Origin checks keep another site open in the operator's browser from
+    reaching the loopback port (DNS rebinding, cross-site form posts).
+    """
+    client = request.client
+    if client is None or not _is_loopback_ip(client.host):
+        return False
+    headers = request.headers
+    if any(name in headers for name in _FORWARDING_HEADERS):
+        return False
+    try:
+        host_name = urlparse("//" + headers.get("host", "")).hostname
+    except ValueError:
+        return False
+    if not _is_local_name(host_name):
+        return False
+    origin = headers.get("origin")
+    if origin is not None:
+        try:
+            origin_name = urlparse(origin).hostname
+        except ValueError:
+            return False
+        if not _is_local_name(origin_name):
+            return False
+    return True
+
+
 def _require_admin(request: Request):
     """Verify a control-plane token on config-mutation endpoints.
 
     ADMIN_TOKEN takes precedence. When grounded mode is enabled without a
     separate admin token, its mandatory knowledge token also closes the model
     configuration plane that determines where private evidence is sent.
+
+    With no token configured the endpoints fail closed for everyone except a
+    direct loopback caller, so local single-user development keeps working
+    while a deployment that forgot ADMIN_TOKEN is not left open.
     """
     token = config.ADMIN_TOKEN or config.KNOWLEDGE_API_TOKEN
     if not token:
-        return  # Both protected modes are disabled: preserve local-dev behavior.
+        if _is_direct_local_request(request):
+            return
+        raise HTTPException(status_code=403, detail=_ADMIN_LOCAL_ONLY_DETAIL)
     auth = request.headers.get("authorization", "")
     expected = f"Bearer {token}"
     if not hmac.compare_digest(auth.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(
             status_code=401,
-            detail="Unauthorized — invalid or missing control-plane token.",
+            detail=(
+                "Unauthorized — invalid or missing control-plane token. Send "
+                "'Authorization: Bearer <ADMIN_TOKEN>' (or <KNOWLEDGE_API_TOKEN> "
+                "when ADMIN_TOKEN is not set)."
+            ),
         )
 
 
@@ -239,13 +324,11 @@ def set_openai_config(cfg: OpenAIConfig):
 
 @router.get("/api/openai/config")
 def get_openai_config():
+    # Public route: report only whether a key is set, never any of its
+    # characters (a prefix or suffix narrows the key and identifies it).
     if not config.has_api_key():
         return {"key_set": False}
-    return {
-        "key_set": True,
-        "model": config.get_model(),
-        "key_preview": config.get_key_preview(),
-    }
+    return {"key_set": True, "model": config.get_model()}
 
 
 # ---- Tavily (web search) config ----
@@ -263,13 +346,10 @@ def set_tavily_config(cfg: TavilyConfig):
 
 @router.get("/api/tavily/config")
 def get_tavily_config():
+    # Public route: no key characters, as for /api/openai/config.
     if not config.has_tavily_key():
         return {"key_set": False, "enabled": False}
-    return {
-        "key_set": True,
-        "enabled": config.is_tavily_enabled(),
-        "key_preview": config.get_tavily_key_preview(),
-    }
+    return {"key_set": True, "enabled": config.is_tavily_enabled()}
 
 
 @router.post("/api/tavily/toggle", dependencies=[Depends(_require_admin)])
@@ -353,19 +433,40 @@ _PIPELINE_TIMEOUT = int(os.getenv("PIPELINE_TIMEOUT", "90"))
 # 8 workers: allows concurrent pipelines without exhausting Railway CPU budget.
 _executor = concurrent.futures.ThreadPoolExecutor(max_workers=8)
 
+
+class _PipelineCancelled(Exception):
+    """Raised inside a sync pipeline thread once nobody waits for its result."""
+
+
+def _cancellable_emit(cancelled: threading.Event, emit=None):
+    """Wrap a sync-pipeline ``emit`` callback so it can stop the pipeline.
+
+    A worker thread cannot be killed, but ``run_pipeline`` calls ``emit`` at
+    every stage boundary before the next LLM call. Once *cancelled* is set
+    (request timed out or the client went away), the next call raises and the
+    thread stops instead of paying for the remaining stages.
+    """
+    def _emit(event: dict):
+        if cancelled.is_set():
+            raise _PipelineCancelled("pipeline request was abandoned")
+        if emit is not None:
+            emit(event)
+
+    return _emit
+
 def _stream_pipeline(req: PipelineRequest):
     """Sync streaming fallback — used by V2 endpoints.
 
     Uses a thread-safe queue to receive real stage_start / stage_complete
     events emitted by the orchestrator's ``emit`` callback.
     """
-    import threading
     import queue
 
     event_q: queue.Queue = queue.Queue()
     result_holder: list = []
     error_holder: list = []
     start = time.monotonic()
+    cancelled = threading.Event()
 
     def _emit(event: dict):
         """Callback passed to run_pipeline for real stage events."""
@@ -374,7 +475,7 @@ def _stream_pipeline(req: PipelineRequest):
 
     def _run():
         try:
-            result = run_pipeline(req, emit=_emit)
+            result = run_pipeline(req, emit=_cancellable_emit(cancelled, _emit))
             result_holder.append(result)
         except Exception as e:
             error_holder.append(e)
@@ -387,18 +488,22 @@ def _stream_pipeline(req: PipelineRequest):
     # Drain events until pipeline completes (sentinel = None)
     timeout = _PIPELINE_TIMEOUT
     deadline = time.monotonic() + timeout
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            yield json.dumps({"type": "error", "detail": f"Pipeline timed out after {timeout}s.", "status_code": 504}) + "\n"
-            return
-        try:
-            event = event_q.get(timeout=min(remaining, 1.0))
-        except queue.Empty:
-            continue
-        if event is None:
-            break  # pipeline done
-        yield json.dumps(event) + "\n"
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                yield json.dumps({"type": "error", "detail": f"Pipeline timed out after {timeout}s.", "status_code": 504}) + "\n"
+                return
+            try:
+                event = event_q.get(timeout=min(remaining, 1.0))
+            except queue.Empty:
+                continue
+            if event is None:
+                break  # pipeline done
+            yield json.dumps(event) + "\n"
+    finally:
+        # Timed out or client gone: stop the worker at its next stage boundary.
+        cancelled.set()
 
     # Emit final result or error
     if error_holder:
@@ -406,7 +511,9 @@ def _stream_pipeline(req: PipelineRequest):
         if isinstance(e, PipelineError):
             yield json.dumps({"type": "error", "detail": e.detail, "status_code": e.status_code}) + "\n"
         else:
-            logger.exception("Unhandled error in sync streaming pipeline")
+            # Not inside an except block: pass the stored error explicitly,
+            # or the log would carry no traceback ("NoneType: None").
+            logger.error("Unhandled error in sync streaming pipeline", exc_info=e)
             yield json.dumps({"type": "error", "detail": "Internal server error", "status_code": 500}) + "\n"
     elif result_holder:
         yield json.dumps({"type": "result", "data": result_holder[0].model_dump()}) + "\n"
@@ -473,7 +580,9 @@ async def pipeline_endpoint(req: PipelineRequest, request: Request):
     """Main pipeline endpoint — uses native async I/O (V4).
 
     Both streaming and non-streaming modes use the async pipeline,
-    avoiding ThreadPoolExecutor entirely. Falls back to sync on error.
+    avoiding ThreadPoolExecutor entirely. A timeout cancels the pipeline
+    task. There is no sync fallback: a failed async run may already have
+    paid for LLM calls, and rerunning the whole pipeline would pay again.
     """
     # Native async streaming — uses asyncio.Queue, no OS threads
     if getattr(req, "stream", False):
@@ -497,22 +606,8 @@ async def pipeline_endpoint(req: PipelineRequest, request: Request):
     except PipelineError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
     except Exception:
-        logger.warning("Async pipeline failed unexpectedly; falling back to sync executor", exc_info=True)
-        # Fallback to sync path if async pipeline fails unexpectedly
-        loop = asyncio.get_running_loop()
-        try:
-            result = await asyncio.wait_for(
-                loop.run_in_executor(_executor, run_pipeline, req),
-                timeout=_PIPELINE_TIMEOUT,
-            )
-            return result
-        except asyncio.TimeoutError:
-            raise HTTPException(
-                status_code=504,
-                detail=f"Pipeline timed out after {_PIPELINE_TIMEOUT}s. Try a simpler query or disable web search.",
-            )
-        except PipelineError as e:
-            raise HTTPException(status_code=e.status_code, detail=e.detail)
+        logger.exception("Async pipeline failed unexpectedly")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post(
@@ -566,16 +661,51 @@ async def grounded_receipt_get(run_id: str):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+class _FolderSyncRequest(GroundedFolderSyncRequest):
+    """Folder sync body; ``prune`` also retires documents whose file is gone."""
+
+    prune: bool = False
+
+
 @router.post(
     "/api/grounded/sync-folder",
     response_model=list[GroundedDocumentResponse],
     dependencies=[Depends(rate_limit_dependency), Depends(_require_grounded_access)],
 )
-async def grounded_folder_sync(req: GroundedFolderSyncRequest):
-    """Ingest a directory of documents into the grounded knowledge store."""
+async def grounded_folder_sync(req: _FolderSyncRequest):
+    """Ingest a directory of documents into the grounded knowledge store.
+
+    The caller only names a folder. Which part of the server filesystem may be
+    read at all is the operator's decision (KNOWLEDGE_INGEST_ROOT); without it
+    the route stays disabled, so a token holder can never pick arbitrary
+    server directories. The store resolves symlinks and ``..`` before it
+    checks that the folder, and every file in it, is inside that root.
+
+    Re-syncing updates edited files. With ``"prune": true`` documents under
+    ``target_folder`` whose file is gone are retired from the corpus too; the
+    response lists the documents that are active after the sync.
+    """
     store = KnowledgeStore(config.KNOWLEDGE_ROOT)
     try:
-        records = await asyncio.to_thread(store.sync_folder, req.folder_path, target_folder=req.target_folder)
+        ingest_root = store.allowed_root
+    except (OSError, RuntimeError):
+        ingest_root = None
+    if ingest_root is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Folder sync is disabled until KNOWLEDGE_INGEST_ROOT is set to "
+                "the server directory that may be ingested."
+            ),
+        )
+    try:
+        records = await asyncio.to_thread(
+            store.sync_folder,
+            req.folder_path,
+            target_folder=req.target_folder,
+            allowed_root=ingest_root,
+            prune=req.prune,
+        )
         return [GroundedDocumentResponse.from_record(r) for r in records]
     except (KnowledgeStoreError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -618,9 +748,10 @@ async def v2_pipeline_endpoint(req: PipelineRequest, request: Request):
         )
 
     loop = asyncio.get_running_loop()
+    cancelled = threading.Event()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(_executor, run_pipeline, req),
+            loop.run_in_executor(_executor, run_pipeline, req, _cancellable_emit(cancelled)),
             timeout=_PIPELINE_TIMEOUT,
         )
         return result
@@ -631,6 +762,10 @@ async def v2_pipeline_endpoint(req: PipelineRequest, request: Request):
         )
     except PipelineError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
+    finally:
+        # The worker thread cannot be killed; after a timeout or a client
+        # disconnect it stops at its next stage boundary instead of finishing.
+        cancelled.set()
 
 
 # ---- V2 admin config (requires auth) ----
@@ -675,9 +810,58 @@ def rate_limit_info(request: Request):
 
 # ---- Stress test ----
 
-@router.post("/api/stress", dependencies=[Depends(rate_limit_dependency)])
+# A stress request is a handful of small fields; anything bigger is refused
+# before it is buffered.
+_STRESS_MAX_BODY_BYTES = 4_096
+
+
+class _CappedBodyRoute(APIRoute):
+    """APIRoute that refuses request bodies larger than ``max_body_bytes``.
+
+    FastAPI buffers the whole body before dependencies run, so the cap wraps
+    the ASGI receive channel itself (declared Content-Length and streamed
+    chunks alike). This works on every FastAPI version requirements.txt allows.
+    """
+
+    max_body_bytes = _STRESS_MAX_BODY_BYTES
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        limit = self.max_body_bytes
+
+        async def capped_handler(request: Request):
+            too_large = HTTPException(
+                status_code=413,
+                detail=f"Request body too large (limit {limit} bytes).",
+            )
+            declared = request.headers.get("content-length", "").strip()
+            if declared.isdigit() and int(declared) > limit:
+                raise too_large
+            received = 0
+            receive = request.receive
+
+            async def limited_receive():
+                nonlocal received
+                message = await receive()
+                if message.get("type") == "http.request":
+                    received += len(message.get("body", b""))
+                    if received > limit:
+                        raise too_large
+                return message
+
+            return await handler(Request(request.scope, limited_receive))
+
+        return capped_handler
+
+
 def stress_endpoint(req: StressRequest):
-    """Run stress harness inline -- returns streaming NDJSON progress + final score."""
+    """Run stress harness inline -- returns streaming NDJSON progress + final score.
+
+    Each call can start up to 100 full pipelines, so it needs the same operator
+    access as the config routes (ADMIN_TOKEN, or a direct local request when no
+    token is set). The operator check runs before the rate limiter so refused
+    callers cannot use up the operator's quota.
+    """
     if not config.has_api_key():
         raise HTTPException(status_code=400, detail="Set your OpenAI API key first.")
 
@@ -710,3 +894,12 @@ def stress_endpoint(req: StressRequest):
         generate_stress_results(tests, tier=tier, start_index=start_index),
         media_type="application/x-ndjson",
     )
+
+
+router.add_api_route(
+    "/api/stress",
+    stress_endpoint,
+    methods=["POST"],
+    dependencies=[Depends(_require_admin), Depends(rate_limit_dependency)],
+    route_class_override=_CappedBodyRoute,
+)
